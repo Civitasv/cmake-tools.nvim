@@ -77,6 +77,8 @@ function _toggleterm.run(cmd, env_script, env, args, cwd, opts, on_exit, on_outp
       on_output(nil, data)
     end, -- callback for processing output on stderr
     on_exit = function(t, job, exit_code, name)
+      _toggleterm.chan_id = nil
+      _toggleterm.cmd = nil
       on_exit(exit_code)
       if exit_code ~= 0 then -- operation failed
         if opts.scroll_on_error then
@@ -86,8 +88,6 @@ function _toggleterm.run(cmd, env_script, env, args, cwd, opts, on_exit, on_outp
           vim.cmd("wincmd p")
         end
       end
-      _toggleterm.chan_id = nil
-      _toggleterm.cmd = nil
     end, -- function to run when terminal process exits
   })
   if not _toggleterm.term:is_open() then
