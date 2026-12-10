@@ -1,0 +1,221 @@
+describe("CMake workflow regressions", function()
+  local root = vim.fn.getcwd()
+  local dir
+  local cmake
+  local old_select
+  local old_dap
+  local old_build
+  local old_generate
+
+  local function await(start)
+    local result
+    local count = 0
+    start(function(value)
+      result = value
+      count = count + 1
+    end)
+    assert.is_true(vim.wait(30000, function()
+      return result ~= nil
+    end, 20))
+    assert.equals(1, count)
+    return result
+  end
+
+  local function successful(start)
+    local result = await(start)
+    assert.is_true(result:is_ok(), result.message)
+  end
+
+  local function configure(options)
+    successful(function(done)
+      cmake.generate({ fargs = options or {} }, done)
+    end)
+  end
+
+  before_each(function()
+    dir = vim.fn.tempname() .. " project"
+    vim.fn.mkdir(dir, "p")
+    for _, name in ipairs({ "CMakeLists.txt", "inspect.c", "support.c", "broken.c" }) do
+      local lines = vim.fn.readfile(root .. "/tests/fixtures/regression/" .. name)
+      vim.fn.writefile(lines, dir .. "/" .. name)
+    end
+    vim.cmd("cd " .. vim.fn.fnameescape(dir))
+    cmake = require("cmake-tools")
+    old_select = vim.ui.select
+    old_dap = package.loaded.dap
+    old_build = cmake.build
+    old_generate = cmake.generate
+    cmake.setup({
+      cmake_use_preset = false,
+      cmake_build_directory = dir .. "/build",
+      cmake_generate_options = { "-G", "Ninja", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON" },
+      cmake_build_options = {},
+      cmake_compile_commands_options = { action = "none" },
+      cmake_regenerate_on_save = false,
+      cmake_virtual_text_support = false,
+      cmake_executor = { name = "quickfix", opts = { show = "only_on_error" } },
+      cmake_runner = { name = "quickfix", opts = { show = "only_on_error" } },
+      cmake_notifications = { executor = { enabled = false }, runner = { enabled = false } },
+    })
+  end)
+
+  after_each(function()
+    vim.ui.select = old_select
+    package.loaded.dap = old_dap
+    cmake.build = old_build
+    cmake.generate = old_generate
+    vim.cmd("silent! cclose")
+    vim.cmd("enew!")
+    vim.cmd("cd " .. vim.fn.fnameescape(root))
+    vim.fn.delete(dir, "rf")
+  end)
+
+  it("builds only selected targets and forwards native build flags after CMake flags", function()
+    configure()
+    local config = cmake.get_config()
+    config.build_target = { "inspect" }
+    config.base_settings.build_options = { "--", "-j1" }
+    successful(function(done)
+      cmake.build({}, done)
+    end)
+    local info = cmake.get_model_info()
+    assert.is_true(config:get_launch_target_from_info(info.inspect):is_ok())
+    assert.is_false(config:get_launch_target_from_info(info.other):is_ok())
+    local build_targets = cmake.get_build_targets().data.targets
+    local launch_targets = cmake.get_launch_targets().data.targets
+    assert.is_true(vim.tbl_contains(build_targets, "support"))
+    assert.is_true(vim.tbl_contains(build_targets, "all"))
+    assert.is_false(vim.tbl_contains(launch_targets, "support"))
+    assert.is_false(vim.tbl_contains(launch_targets, "all"))
+    local files = require("cmake-tools.file_picker").get_source_files()
+    assert.is_true(vim.tbl_contains(files, "inspect.c"))
+    assert.is_true(vim.tbl_contains(files, "support.c"))
+  end)
+
+  it("runs a wrapped target with its own working directory, arguments and environment", function()
+    configure()
+    local config = cmake.get_config()
+    local cwd = dir .. "/run here"
+    vim.fn.mkdir(cwd, "p")
+    config.base_settings.env = { MODE = "base" }
+    config.launch_target = "other"
+    config.target_settings.inspect = {
+      working_dir = cwd,
+      args = { "two words", "second" },
+      env = { MODE = "target" },
+      inherit_base_environment = true,
+    }
+    successful(function(done)
+      cmake.run({ target = "inspect", wrap_call = { "cmake", "-E", "env" } }, done)
+    end)
+    assert.same({ "target|two words|second" }, vim.fn.readfile(cwd .. "/observed.txt"))
+    assert.equals("other", cmake.get_launch_target())
+  end)
+
+  it("clears old cache entries on bang configure and recreates the build", function()
+    configure({ "-DSTALE_OPTION=old" })
+    local cache = dir .. "/build/CMakeCache.txt"
+    assert.is_truthy(table.concat(vim.fn.readfile(cache), "\n"):find("STALE_OPTION", 1, true))
+    successful(function(done)
+      cmake.generate({ bang = true, fargs = {} }, done)
+    end)
+    assert.is_nil(table.concat(vim.fn.readfile(cache), "\n"):find("STALE_OPTION", 1, true))
+    successful(function(done)
+      cmake.build({ target = "inspect" }, done)
+    end)
+    cmake.get_config().build_target = { "inspect" }
+    successful(function(done)
+      cmake.build({ bang = true }, done)
+    end)
+    assert.is_true(cmake.get_config():get_build_target():is_ok())
+  end)
+
+  it("does not launch a debugger when a real build fails", function()
+    configure()
+    local launched = 0
+    local result
+    package.loaded.dap = {
+      run = function()
+        launched = launched + 1
+      end,
+    }
+    cmake.build = function(opts, callback)
+      return old_build(opts, function(value)
+        callback(value)
+        result = value
+      end)
+    end
+    cmake.debug({ target = "broken" })
+    assert.is_true(vim.wait(30000, function()
+      return result ~= nil
+    end, 20))
+    assert.is_false(result:is_ok())
+    assert.equals(0, launched)
+  end)
+
+  it("reports configure and build errors rather than returning success", function()
+    vim.fn.writefile({ "message(FATAL_ERROR intentional_failure)" }, dir .. "/CMakeLists.txt")
+    local result = await(function(done)
+      cmake.generate({ fargs = {} }, done)
+    end)
+    assert.is_false(result:is_ok())
+    result = await(function(done)
+      cmake.build({ target = "inspect" }, done)
+    end)
+    assert.is_false(result:is_ok())
+  end)
+
+  it("ignores preset files when preset mode is disabled", function()
+    vim.fn.writefile({ "not valid JSON" }, dir .. "/CMakePresets.json")
+    configure()
+    assert.equals(1, vim.fn.filereadable(dir .. "/build/CMakeCache.txt"))
+    assert.equals(0, vim.fn.filereadable(dir .. "/compile_commands.json"))
+  end)
+
+  it("cancels a quick target picker without changing the selected target", function()
+    configure()
+    local config = cmake.get_config()
+    config.build_target = { "inspect" }
+    config.launch_target = "inspect"
+    vim.ui.select = function(_, _, choose)
+      choose(nil, nil)
+    end
+    local result = await(function(done)
+      cmake.quick_build({ fargs = {} }, done)
+    end)
+    assert.is_false(result:is_ok())
+    result = await(function(done)
+      cmake.quick_run({ fargs = {} }, done)
+    end)
+    assert.is_false(result:is_ok())
+    assert.same({ "inspect" }, cmake.get_build_target())
+    assert.equals("inspect", cmake.get_launch_target())
+  end)
+
+  it("resolves the selected configuration in a real multi-config File API reply", function()
+    local config = cmake.get_config()
+    config.base_settings.generate_options = { "-G", "Ninja Multi-Config" }
+    configure()
+    config.build_type = "Debug"
+    local debug = config:get_code_model_info().inspect.artifacts[1].path
+    config.build_type = "Release"
+    local release = config:get_code_model_info().inspect.artifacts[1].path
+    assert.is_truthy(debug:find("Debug", 1, true))
+    assert.is_truthy(release:find("Release", 1, true))
+    assert.not_equals(debug, release)
+    successful(function(done)
+      cmake.build({ target = "inspect" }, done)
+    end)
+    local info = config:get_code_model_info().inspect
+    assert.is_true(config:get_launch_target_from_info(info):is_ok())
+  end)
+
+  it("opens an existing CMake cache through the public command", function()
+    local config = cmake.get_config()
+    config:update_build_dir(dir .. "/cache")
+    vim.fn.mkdir(dir .. "/cache", "p")
+    vim.fn.writefile({ "TEST:STRING=value" }, dir .. "/cache/CMakeCache.txt")
+    cmake.open_cache()
+    assert.equals(dir .. "/cache/CMakeCache.txt", vim.api.nvim_buf_get_name(0))
+  end)
+end)
