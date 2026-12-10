@@ -92,29 +92,26 @@ function M.open()
     M.toggle_window()
   end, { silent = true, buffer = M.bufh })
 
-  vim.api.nvim_create_autocmd("BufWriteCmd", {
-    buffer = M.bufh,
-    callback = function()
+  vim.bo[M.bufh].modified = false
+  local function save_changes()
+    if vim.bo[M.bufh].modified then
       M.save()
-    end,
+      vim.bo[M.bufh].modified = false
+    end
+  end
+
+  vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI", "TextChangedP", "BufWriteCmd" }, {
+    buffer = M.bufh,
+    callback = save_changes,
   })
 
   vim.api.nvim_create_autocmd("BufLeave", {
     buffer = M.bufh,
     callback = function()
+      save_changes()
       M.exit()
     end,
   })
-
-  -- autosave optional?
-  vim.api.nvim_create_autocmd("BufModifiedSet", {
-    buffer = M.bufh,
-    callback = function()
-      M.save()
-    end,
-  })
-
-  vim.cmd(string.format("autocmd BufModifiedSet <buffer=%s> set nomodified", M.bufh))
 end
 
 function M.toggle_window()
