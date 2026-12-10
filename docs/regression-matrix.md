@@ -106,3 +106,7 @@ all ordinary/real integration lanes remain required, Windows terminal not waived
 Debug/CTest and synchronous backend startup: verified Reds in run 48559107705
 (job 149196359623) and corrected debug fixture in run 48559339399 (job
 149197195229). Green changes submitted, CI required; no tests relaxed.
+
+Shared backend ownership, Overseer creation failure and stale quick-build:
+verified Reds in 48562314638 (nightly job 149207693308). Green changes submitted;
+the preceding Debug/CTest/startup contracts passed in 48559627727.

@@ -198,12 +198,12 @@ end
 
 ---@param executor_data executor_conf
 function utils.stop_executor(executor_data)
-  utils.get_executor(executor_data.name).stop(executor_data.opts)
+  require("cmake-tools.process").stop(utils.get_executor(executor_data.name), "executor", executor_data.opts)
 end
 
 ---@param runner_data runner_conf
 function utils.stop_runner(runner_data)
-  utils.get_runner(runner_data.name).stop(runner_data.opts)
+  require("cmake-tools.process").stop(utils.get_runner(runner_data.name), "runner", runner_data.opts)
 end
 
 --- Check if exists active job.
@@ -211,8 +211,8 @@ end
 ---@param executor_data executor_conf the executor
 -- @return true if exists else false
 function utils.has_active_job(runner_data, executor_data)
-  return utils.get_executor(executor_data.name).has_active_job(executor_data.opts)
-  -- or utils.get_runner(runner_data.name).has_active_job(runner_data.opts)
+  local backend = utils.get_executor(executor_data.name)
+  return require("cmake-tools.process").is_active(backend) or backend.has_active_job(executor_data.opts)
 end
 
 ---Apply wrap_call to a command, prepending the wrapper command and its arguments

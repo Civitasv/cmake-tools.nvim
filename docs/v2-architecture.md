@@ -131,3 +131,21 @@ debug continuations, forwards failure results instead of retrying failed
 configure, and converts synchronous backend startup exceptions to a single
 failed completion. Successful DAP/CTest submission behavior is unchanged.
 Role isolation, asynchronous spawn failures, and cancellation remain open.
+
+## Shared adapter ownership and remaining quick workflow guards
+
+At 077d99d5 run 48559627727 completed with 14/15 validation jobs successful;
+the only failure was the existing native Windows terminal contract. All
+four Debug/CTest/startup regressions passed on Linux 0.11.5 (job 149198189527).
+Red 65c5adfa, run 48562314638, nightly job 149207693308, reproduced overlapping
+dispatch replacing its owner, stopping the other role, Overseer task creation
+failure with no completion, and delayed quick-build selection across a switch.
+The fix serializes plugin-dispatched work per singleton adapter and releases
+ownership before invoking completion. Stop targets the original owner options
+and ignores the other role while a task is pending. Different backends retain
+the current executor policy; no claim of independent concurrent instances.
+Vimux submission cannot observe completion; its legacy semantics remain.
+Quick-build/run continuations and delayed selections use the project guard.
+Overseer task creation failure now reports nonzero completion. Full CI pending;
+asynchronous adapter-specific failures, cancellation guarantees and remaining
+picker paths still need evidence.

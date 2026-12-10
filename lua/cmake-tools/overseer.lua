@@ -25,7 +25,12 @@ function _overseer.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output
 
   local ok, task = pcall(overseer.new_task, new_task_opts)
   if not ok then
-    return log.error("Cannot create the overseer task: " .. tostring(task))
+    local message = "Cannot create the overseer task: " .. tostring(task)
+    log.error(message)
+    if type(on_exit) == "function" then
+      on_exit(1, message)
+    end
+    return
   end
   _overseer.job = task
 

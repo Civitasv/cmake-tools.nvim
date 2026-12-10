@@ -470,6 +470,7 @@ end
 ---@param callback? fun(result: cmake.Result)
 function cmake.quick_build(opt, callback)
   callback = callback or function() end
+  local project = project_context:snapshot()
   -- if no target was supplied, query via ui select
   if opt.fargs[1] == nil then
     if check_active_job_and_notify(callback) then
@@ -479,6 +480,9 @@ function cmake.quick_build(opt, callback)
     if not (config:has_build_directory()) then
       -- configure it
       return cmake.generate({ bang = false, fargs = {} }, function(result)
+        if not continue_in_project(project, callback, result) then
+          return
+        end
         if result:is_ok() then
           cmake.quick_build(opt, callback)
         else
@@ -488,12 +492,18 @@ function cmake.quick_build(opt, callback)
     end
 
     local targets_res = config:build_targets()
+    if not targets_res:is_ok() then
+      return callback(targets_res)
+    end
     local targets, display_targets = targets_res.data.targets, targets_res.data.display_targets
 
     vim.ui.select(
       display_targets,
       { prompt = "Select target to build" },
       vim.schedule_wrap(function(_, idx)
+        if not continue_in_project(project, callback) then
+          return
+        end
         if idx then
           cmake.build({ target = targets[idx] }, callback)
         else
@@ -727,6 +737,7 @@ end
 ---@param callback? fun(result: cmake.Result)
 function cmake.quick_run(opt, callback)
   callback = callback or function() end
+  local project = project_context:snapshot()
   -- if no target was supplied, query via ui select
   if opt.fargs[1] == nil then
     if check_active_job_and_notify(callback) then
@@ -736,8 +747,11 @@ function cmake.quick_run(opt, callback)
     if not (config:has_build_directory()) then
       -- configure it
       return cmake.generate({ bang = false, fargs = {} }, function(result)
+        if not continue_in_project(project, callback, result) then
+          return
+        end
         if result:is_ok() then
-          cmake.quick_run(opt)
+          cmake.quick_run(opt, callback)
         else
           callback(result)
         end
@@ -745,12 +759,18 @@ function cmake.quick_run(opt, callback)
     end
 
     local targets_res = config:launch_targets()
+    if not targets_res:is_ok() then
+      return callback(targets_res)
+    end
     local targets, display_targets = targets_res.data.targets, targets_res.data.display_targets
 
     vim.ui.select(
       display_targets,
       { prompt = "Select target to run" },
       vim.schedule_wrap(function(_, idx)
+        if not continue_in_project(project, callback) then
+          return
+        end
         if not idx then
           callback(
             Result:new_error(Types.NOT_SELECT_LAUNCH_TARGET, "No target selected: cancelled")

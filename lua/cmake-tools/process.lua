@@ -4,6 +4,22 @@ local Types = require("cmake-tools.types")
 
 local M = {}
 
+-- Adapters are singleton tables shared by executor and runner registries.
+-- Track ownership by adapter identity, not its user-facing name or role.
+local active = {}
+
+function M.is_active(backend)
+  return active[backend] ~= nil
+end
+
+function M.stop(backend, role, opts)
+  local owner = active[backend]
+  if owner and owner.role ~= role then
+    return
+  end
+  backend.stop(owner and owner.opts or opts)
+end
+
 local notify_update_line = function(ntfy)
   return function(out, err)
     if not ntfy.enabled then
@@ -35,26 +51,32 @@ end
 ---@param save_buffers function
 ---@param callback? fun(result: cmake.Result)
 function M.dispatch(spec, get_backend, save_buffers, callback)
-  save_buffers()
-
+  local backend
+  local owner = { role = spec.role, opts = spec.backend.opts }
   local notification = require("cmake-tools.notification")
   local scratch = require("cmake-tools.scratch")
   local ntfy = notification:new(spec.role)
+  local resolved, value = pcall(get_backend, spec.backend.name)
+  if not resolved or not value then
+    local message = "Process failed to start: " .. tostring(resolved and spec.backend.name or value)
+    ntfy:notify(message, "error")
+    if type(callback) == "function" then
+      callback(Result:new_error(Types.CMAKE_RUN_FAILED, message))
+    end
+    return
+  end
+  backend = value
+  if M.is_active(backend) then
+    local message = "Another CMake job already running on this backend"
+    ntfy:notify(message, "error")
+    if type(callback) == "function" then
+      callback(Result:new_error(Types.ANOTHER_JOB_RUNNING, message))
+    end
+    return
+  end
+
   ntfy:notify(spec.cmd, "info")
 
-  if scratch.buffer ~= nil then
-    local label = spec.role == "runner" and "[RUN]:" or "[EXECUTE]:"
-    local message = {
-      label,
-      spec.cmd,
-      table.concat(spec.args, " "),
-      "<ENV>",
-      table.concat(spec.env, " "),
-      "{CWD}",
-      spec.cwd,
-    }
-    scratch.append(table.concat(message, " "))
-  end
 
   local completed = false
   local on_output = notify_update_line(ntfy)
@@ -63,6 +85,9 @@ function M.dispatch(spec, get_backend, save_buffers, callback)
       return
     end
     completed = true
+    if active[backend] == owner then
+      active[backend] = nil
+    end
     ntfy:stopSpinner()
     if startup_error or type(code) ~= "number" then
       local message = startup_error and ("Process failed to start: " .. tostring(startup_error))
@@ -105,8 +130,23 @@ function M.dispatch(spec, get_backend, save_buffers, callback)
     end
   end
 
+  active[backend] = owner
   local ok, err = pcall(function()
-    get_backend(spec.backend.name).run(
+    save_buffers()
+    if scratch.buffer ~= nil then
+      local label = spec.role == "runner" and "[RUN]:" or "[EXECUTE]:"
+      local message = {
+        label,
+        spec.cmd,
+        table.concat(spec.args, " "),
+        "<ENV>",
+        table.concat(spec.env, " "),
+        "{CWD}",
+        spec.cwd,
+      }
+      scratch.append(table.concat(message, " "))
+    end
+    backend.run(
       spec.cmd,
       spec.env_script,
       spec.env,
