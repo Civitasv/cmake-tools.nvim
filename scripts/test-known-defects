@@ -1,0 +1,31 @@
+#!/bin/bash
+# Separate, explicit baseline defect evidence. A generic crash is not an expected Red.
+set -euo pipefail
+sandbox=$(mktemp -d)
+trap 'rm -rf "$sandbox"' EXIT
+
+verify_red() {
+  local file="$1" marker="$2"
+  local log="$sandbox/$(basename "$file").log"
+  if ./scripts/test "$file" > "$log" 2>&1; then
+    cat "$log"
+    echo "Unexpected Green: promote $file into the ordinary regression suite" >&2
+    return 1
+  fi
+  cat "$log"
+  awk -v marker="$marker" '
+    { gsub(sprintf("%c",27) "\\[[0-9;]*m", ""); sub(/\r$/, "") }
+    index($0, marker) { matched = 1 }
+    /^Success[[:space:]]*:/ { passed += $NF; summaries++ }
+    /^Failed[[:space:]]*:/ { failed += $NF }
+    /^Errors[[:space:]]*:/ { errors += $NF }
+    END { if (!(matched && summaries == 1 && passed == 0 && failed == 1 && errors == 0)) exit 1 }
+  ' "$log"
+  echo "Confirmed baseline Red: $file"
+}
+
+verify_red tests/known_failures/build_target_path_repro.lua "RED: selected target list"
+verify_red tests/known_failures/session_restore_repro.lua "RED: session directory"
+verify_red tests/known_failures/multi_config_repro.lua "RED: preset configuration"
+verify_red tests/known_failures/preset_any_of_repro.lua "RED: anyOf all false"
+verify_red tests/known_failures/quickstart_library_repro.lua "RED: generated library configuration"

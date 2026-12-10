@@ -20,10 +20,15 @@ make deps/plenary.nvim
 ./scripts/test tests/known_failures/multi_config_repro.lua
 ```
 
+Two additional executable Reds are tracked: `preset_any_of_repro.lua` (all
+conditions false must disable the preset), and `quickstart_library_repro.lua`
+(the generated C library must configure using real CMake).
+
+`./scripts/test-known-defects` checks each failure's explicit marker and
+requires one failed assertion, zero unexpected errors, and zero passes. A
+separate CI lane verifies Red evidence; it is not a feature pass or a waiver.
+
 Additional source findings still need executable reproductions:
-- QuickStart library templates refer to main.c/main.cpp or he.c, but QuickStart
-  writes the selected project name as the library source file.
-- Preset anyOf returns true after all conditions fail.
 - Autocommand disabling after a previously enabled setup may retain an existing
   BufWritePre handler.
 - Remaining known issues #412, #381, #330 need reproductions on supported hosts.

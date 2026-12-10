@@ -20,25 +20,55 @@ jobs:
           version: v0.17.1
           args: --check -f ./stylua.toml .
   tests:
-    name: Tests (Neovim ${{ matrix.neovim }})
-    runs-on: ubuntu-latest
+    name: Tests (${{ matrix.os }}, Neovim ${{ matrix.neovim }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        neovim: [v0.11.5, stable]
+        include:
+          - os: ubuntu-latest
+            neovim: v0.11.5
+          - os: ubuntu-latest
+            neovim: stable
+          - os: macos-latest
+            neovim: stable
     steps:
       - uses: actions/checkout@v4
       - uses: rhysd/action-setup-vim@v1
         with:
           version: ${{ matrix.neovim }}
           neovim: true
-      - name: Prepare CMake toolchain
+      - name: Prepare Linux CMake toolchain
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y cmake ninja-build build-essential
+      - name: Prepare macOS CMake toolchain
+        if: runner.os == 'macOS'
+        run: |
+          command -v cmake || brew install cmake
+          command -v ninja || brew install ninja
       - name: Run tests
         run: |
           nvim --version
           cmake --version
           make test
+
+  known-defects:
+    name: Known baseline defects (Red evidence, not passing behavior)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          version: v0.11.5
+          neovim: true
+      - name: Prepare CMake and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build build-essential
+          make deps/plenary.nvim
+      - name: Confirm specific known Red tests
+        run: ./scripts/test-known-defects
