@@ -89,3 +89,12 @@ Known defects are not compatibility requirements. A Red-lane success means
 the expected failure was reproduced, not that the feature works.
 The production refactor gate remains closed until remaining obligations
 are covered or the maintainer explicitly reviews scoped exceptions.
+
+## Scoped extraction evidence
+
+At 3f13a1fa, [run 48552539114](https://github.com/Civitasv/cmake-tools.nvim/actions/runs/48552539114)
+passed all validation lanes except native Windows shard 1 (cmd terminal).
+The aggregate ci-required check correctly failed. The maintainer requested
+starting scoped architecture extraction; the Windows regression is not waived.
+Existing lifecycle, async project switch, process lifecycle, process regression,
+utils_run and real integration suites remain mandatory for the extraction.

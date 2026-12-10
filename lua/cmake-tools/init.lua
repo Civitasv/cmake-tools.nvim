@@ -2,13 +2,12 @@
 local utils = require("cmake-tools.utils")
 local Types = require("cmake-tools.types")
 local const = require("cmake-tools.const")
-local Config = require("cmake-tools.config")
+local Project = require("cmake-tools.project")
 local variants = require("cmake-tools.variants")
 local kits = require("cmake-tools.kits")
 local Presets = require("cmake-tools.presets")
 local log = require("cmake-tools.log")
 local hints = require("cmake-tools.hints")
-local _session = require("cmake-tools.session")
 local window = require("cmake-tools.window")
 local environment = require("cmake-tools.environment")
 local file_picker = require("cmake-tools.file_picker")
@@ -18,8 +17,9 @@ local Path = require("plenary.path")
 
 local ctest = require("cmake-tools.test.ctest")
 
+-- Keep the Config reference for the existing public API during migration.
 local config
-local cwd
+local project_context
 
 local cmake = {}
 
@@ -31,16 +31,12 @@ local cmake = {}
 ---@param values table
 function cmake.setup(values)
   const.setup(values)
-  _session.setup(const)
+  Project.setup(const)
 
   require("cmake-tools.notification").setup(const.cmake_notifications)
 
-  config = Config:new(const)
-  cwd = vim.loop.cwd()
-
-  -- auto reload previous session
-  local old_config = _session.load(cwd)
-  config = _session.update(config, old_config)
+  project_context = Project.new(const)
+  config = project_context.config
 
   local is_executor_installed = utils.get_executor(config.executor.name).is_installed()
   local is_runner_installed = utils.get_runner(config.runner.name).is_installed()
@@ -1782,22 +1778,13 @@ function cmake.register_autocmd()
   cwd_changed_id = vim.api.nvim_create_autocmd("DirChanged", {
     group = group,
     callback = function()
-      local current_cwd = vim.loop.cwd()
-      if current_cwd == cwd then
+      if not project_context:switch(vim.loop.cwd()) then
         return
       end
-
-      -- Save session for the project we're leaving
-      _session.save(cwd, config)
-      cwd = current_cwd
-      config = Config:new(const)
-
+      config = project_context.config
       if not cmake.is_cmake_project() then
         return
       end
-
-      -- Load and apply session for the new cwd
-      config = _session.update(config, _session.load(cwd))
 
       -- Re-register cwd-dependent autocmds for the new project
       cmake.create_regenerate_on_save_autocmd()
@@ -1820,7 +1807,7 @@ function cmake.register_autocmd()
     vim_leave_pre_id = vim.api.nvim_create_autocmd("VimLeavePre", {
       group = group,
       callback = function()
-        _session.save(cwd, config)
+        project_context:save()
         vim.api.nvim_del_augroup_by_id(group)
       end,
     })

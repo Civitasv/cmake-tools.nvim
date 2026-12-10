@@ -83,3 +83,20 @@ the checked-out commit matches. A local make -n probe confirmed the exact
 revision is passed and an already matching checkout is not fetched. The test
 runner captures output to a file rather than a pipe so inherited descriptors
 cannot block tee after the editor exits. Full CI still required.
+
+## Scoped refactor start
+
+Maintainer requested starting the refactor on the existing PR. Run 48552539114
+at 3f13a1fa completed with 14/15 validation lanes green; only the native Windows
+cmd terminal completion contract failed, and ci-required correctly failed.
+Proceed with a narrowly scoped behavior-preserving extraction of project
+session ownership and shared runner/executor dispatch. This is not permission
+to waive Windows or other remaining coverage. The existing terminal adapter
+is untouched, and every validation lane remains mandatory.
+
+The initial extraction retains the public Config object and its mutable
+source-root selection, existing job policy, existing callbacks, errors and
+adapter behavior. It does not yet implement project revision snapshots,
+cross-project continuation guards, cancellation normalization, backend role
+isolation or truthful Vimux completion. Those need specific Red evidence
+before changing behavior. Full CI on the new commit is required.
