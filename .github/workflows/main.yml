@@ -68,7 +68,7 @@ jobs:
       - name: Prepare CMake and test dependencies
         run: |
           sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get -o Acquire::Retries=3 install -y cmake ninja-build build-essential
+          sudo apt-get -o Acquire::Retries=3 install -y cmake ninja-build build-essential python3
           make deps/plenary.nvim
       - name: Confirm specific known Red tests
         run: ./scripts/test-known-defects
@@ -90,7 +90,9 @@ jobs:
           make deps/plenary.nvim
           ./scripts/test-plugin-deps
       - name: Exercise real optional integrations
-        run: ./scripts/test tests/integration/optional_plugins.lua
+        run: |
+          ./scripts/test tests/integration/optional_plugins.lua
+          ./scripts/test tests/integration/lsp_refresh.lua
 
   windows-smoke:
     name: Windows native CMake workflow (smoke)

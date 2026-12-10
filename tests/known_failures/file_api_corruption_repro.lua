@@ -4,7 +4,10 @@ describe("malformed File API recovery", function()
     local config = require("cmake-tools.config"):new(require("cmake-tools.const"))
     config:update_build_dir(dir)
     vim.fn.mkdir(config.reply_directory.filename, "p")
-    vim.fn.writefile({ '{"configurations":' }, config.reply_directory.filename .. "/codemodel-v2-bad.json")
+    vim.fn.writefile(
+      { '{"configurations":' },
+      config.reply_directory.filename .. "/codemodel-v2-bad.json"
+    )
     local ok, result = pcall(function()
       return config:get_codemodel_targets()
     end)

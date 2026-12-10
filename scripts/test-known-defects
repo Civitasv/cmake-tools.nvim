@@ -36,3 +36,4 @@ verify_red tests/known_failures/file_api_corruption_repro.lua "RED: malformed Fi
 verify_red tests/known_failures/symlink_replace_repro.lua "RED: replace old database link"
 verify_red tests/known_failures/async_project_switch_repro.lua "RED: configure completion crossed project boundary"
 verify_red tests/known_failures/disable_regenerate_repro.lua "RED: disabled regeneration handler retained"
+verify_red tests/known_failures/lsp_native_repro.lua "RED: native LSP restart without legacy command"

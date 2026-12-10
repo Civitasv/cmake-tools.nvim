@@ -42,4 +42,48 @@ describe("native terminal execution", function()
     end, 20))
     assert.equals(1, code)
   end)
+
+  it("interrupts an active command and permits a later command", function()
+    local code
+    local count = 0
+    local function done(value)
+      code = value
+      count = count + 1
+    end
+    terminal.run("cmake", "", {}, { "-E", "sleep", "20" }, dir, opts, done, function() end)
+    assert.is_true(vim.wait(5000, function()
+      local pid = vim.api.nvim_buf_get_var(terminal.id, "terminal_job_pid")
+      return #vim.api.nvim_get_proc_children(pid) > 0
+    end, 20))
+    assert.is_true(terminal.has_active_job(opts))
+    terminal.stop(opts)
+    assert.is_true(vim.wait(10000, function()
+      return code ~= nil
+    end, 20))
+    assert.not_equals(0, code)
+    assert.equals(1, count)
+    code = nil
+    terminal.run("cmake", "", {}, { "-E", "true" }, dir, opts, done, function() end)
+    assert.is_true(vim.wait(10000, function()
+      return code ~= nil
+    end, 20))
+    assert.equals(0, code)
+    assert.equals(2, count)
+  end)
+
+  it("executes an environment setup script before the target command", function()
+    local script = dir .. "/inspect.cmake"
+    vim.fn.writefile({
+      'file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/result.txt" "$ENV{MODE}")',
+    }, script)
+    local code
+    terminal.run("cmake", "export MODE=script", {}, { "-P", script }, dir, opts, function(value)
+      code = value
+    end, function() end)
+    assert.is_true(vim.wait(10000, function()
+      return code ~= nil
+    end, 20))
+    assert.equals(0, code)
+    assert.same({ "script" }, vim.fn.readfile(dir .. "/result.txt"))
+  end)
 end)

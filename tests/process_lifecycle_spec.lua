@@ -7,7 +7,10 @@ describe("process cancellation and reentry", function()
   before_each(function()
     dir = vim.fn.tempname()
     vim.fn.mkdir(dir, "p")
-    vim.fn.writefile({ "cmake_minimum_required(VERSION 3.15)", "project(fixture NONE)" }, dir .. "/CMakeLists.txt")
+    vim.fn.writefile(
+      { "cmake_minimum_required(VERSION 3.15)", "project(fixture NONE)" },
+      dir .. "/CMakeLists.txt"
+    )
     cmake = require("cmake-tools")
     utils = require("cmake-tools.utils")
     cmake.setup({

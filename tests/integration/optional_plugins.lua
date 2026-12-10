@@ -62,6 +62,43 @@ describe("real optional process adapters", function()
     assert.is_false(adapter.has_active_job(opts))
   end)
 
+  it("stops Toggleterm and Overseer processes and permits subsequent tasks", function()
+    require("toggleterm").setup({})
+    require("overseer").setup({ dap = false, output = { use_terminal = false } })
+    local cases = {
+      {
+        adapter = require("cmake-tools.toggleterm"),
+        opts = {
+          direction = "horizontal",
+          singleton = true,
+          close_on_exit = false,
+          auto_focus = false,
+        },
+      },
+      {
+        adapter = require("cmake-tools.overseer"),
+        opts = { new_task_opts = { components = { "on_exit_set_status" } } },
+      },
+    }
+    for _, case in ipairs(cases) do
+      local code
+      local count = 0
+      case.adapter.run("cmake", "", {}, { "-E", "sleep", "20" }, dir, case.opts, function(value)
+        count = count + 1
+        code = value
+      end, function() end)
+      assert.is_true(case.adapter.has_active_job(case.opts))
+      case.adapter.stop(case.opts)
+      assert.is_true(vim.wait(10000, function()
+        return code ~= nil
+      end, 20))
+      assert.not_equals(0, code)
+      assert.equals(1, count)
+      assert.is_false(case.adapter.has_active_job(case.opts))
+      assert.equals(0, run(case.adapter, { "-E", "true" }, case.opts))
+    end
+  end)
+
   it("executes a command through the real Vimux and an isolated tmux server", function()
     vim.cmd("runtime plugin/vimux.vim")
     local socket = dir .. "/tmux.sock"
@@ -84,6 +121,15 @@ describe("real optional process adapters", function()
       assert.is_true(vim.wait(10000, function()
         return vim.fn.filereadable(dir .. "/observed.txt") == 1
       end, 20))
+      adapter.run("cmake", "", {}, { "-E", "sleep", "20" }, dir, {}, function() end, function() end)
+      -- Wait for the command to start in the pane before interrupting it.
+      assert.is_true(vim.wait(5000, function()
+        return vim.trim(vim.fn.system({ "tmux", "-S", socket, "display-message", "-p", "-t", pane, "#{pane_current_command}" })) == "cmake"
+      end, 50))
+      adapter.stop({})
+      assert.is_true(vim.wait(5000, function()
+        return vim.trim(vim.fn.system({ "tmux", "-S", socket, "display-message", "-p", "-t", pane, "#{pane_current_command}" })) ~= "cmake"
+      end, 50))
     end)
     vim.list_extend(prefix, { "kill-server" })
     vim.fn.system(prefix)

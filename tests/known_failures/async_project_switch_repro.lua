@@ -4,7 +4,10 @@ describe("asynchronous project isolation", function()
     local dir = vim.fn.tempname()
     for _, name in ipairs({ "a", "b" }) do
       vim.fn.mkdir(dir .. "/" .. name .. "/build", "p")
-      vim.fn.writefile({ "cmake_minimum_required(VERSION 3.15)" }, dir .. "/" .. name .. "/CMakeLists.txt")
+      vim.fn.writefile(
+        { "cmake_minimum_required(VERSION 3.15)" },
+        dir .. "/" .. name .. "/CMakeLists.txt"
+      )
       vim.fn.writefile({ name }, dir .. "/" .. name .. "/build/compile_commands.json")
     end
     vim.cmd("cd " .. vim.fn.fnameescape(dir .. "/a"))
@@ -15,9 +18,12 @@ describe("asynchronous project isolation", function()
       cmake_build_directory = "build",
       cmake_regenerate_on_save = false,
       cmake_virtual_text_support = false,
-      cmake_compile_commands_options = { action = "copy", target = function()
-        return vim.fn.getcwd()
-      end },
+      cmake_compile_commands_options = {
+        action = "copy",
+        target = function()
+          return vim.fn.getcwd()
+        end,
+      },
     })
     local execute = utils.execute
     local complete
