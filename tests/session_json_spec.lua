@@ -19,12 +19,12 @@ describe("versioned data-only sessions", function()
 
   after_each(function()
     vim.fn.delete(path)
-    vim.fn.delete(path:gsub("%.json$", ".lua"))
+    vim.fn.delete((path:gsub("%.json$", ".lua")))
   end)
 
-  it("writes versioned JSON and preserves selected target and empty options", function()
+  it("writes versioned JSON and preserves selected target and options", function()
     config.launch_target = "app"
-    config.base_settings.generate_options = {}
+    config.base_settings.generate_options = { "-DTEST=1" }
     config.target_settings = { app = { args = { "two words" }, env = { MODE = "dev" } } }
     session.save(cwd, config)
     assert.equals(1, vim.fn.filereadable(path))
@@ -32,11 +32,15 @@ describe("versioned data-only sessions", function()
     assert.equals(1, document.version)
     assert.equals("app", document.config.launch_target)
     assert.same(config.target_settings, session.load(cwd).target_settings)
+    assert.same({ "-DTEST=1" }, session.load(cwd).base_settings.generate_options)
   end)
 
   it("rejects unknown versions instead of interpreting their payload", function()
     vim.fn.mkdir(vim.fn.fnamemodify(path, ":h"), "p")
-    vim.fn.writefile({ vim.json.encode({ version = 99, config = { launch_target = "bad" } }) }, path)
+    vim.fn.writefile(
+      { vim.json.encode({ version = 99, config = { launch_target = "bad" } }) },
+      path
+    )
     assert.same({}, session.load(cwd))
   end)
 
