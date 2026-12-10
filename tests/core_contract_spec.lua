@@ -1,13 +1,3 @@
-    )
-      })
-        { name = "b", labels = { "fast" } },
-        { name = "a", labels = { "unit", "fast" } },
-      ctest.get_all_labels({
-      },
-        { label = "unit", count = 1 },
-        { label = "fast", count = 2 },
-      {
-    assert.same(
 describe("CMake core behavior", function()
   local dir
 
@@ -104,6 +94,16 @@ describe("CMake core behavior", function()
 
   it("counts and sorts CTest labels", function()
     local ctest = require("cmake-tools.test.ctest")
+    assert.same(
+      {
+        { label = "fast", count = 2 },
+        { label = "unit", count = 1 },
+      },
+      ctest.get_all_labels({
+        { name = "a", labels = { "unit", "fast" } },
+        { name = "b", labels = { "fast" } },
+      })
+    )
   end)
 
   it("restores explicitly saved session selections", function()
