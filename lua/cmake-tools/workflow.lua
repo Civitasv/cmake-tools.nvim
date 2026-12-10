@@ -657,8 +657,7 @@ function M.run(context, api, current_context, opt, callback)
           local launch_path = api.get_launch_path(api.get_launch_target())
 
           local env = environment.get_run_environment(config, config.launch_target)
-          local cmd, args =
-            utils.apply_wrap_call(opt.wrap_call, target_path, api:get_launch_args())
+          local cmd, args = utils.apply_wrap_call(opt.wrap_call, target_path, api:get_launch_args())
           utils.run(cmd, config.env_script, env, args, launch_path, config.runner, callback)
         end
       )
@@ -782,10 +781,8 @@ function M.debug(context, api, current_context, opt, callback)
     return
   end
 
-  local env = environment.get_run_environment_table(
-    config,
-    opt.target and opt.target or config.launch_target
-  )
+  local env =
+    environment.get_run_environment_table(config, opt.target and opt.target or config.launch_target)
 
   -- nvim.dap expects all env vars as string
   for index, value in pairs(env) do
