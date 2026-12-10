@@ -10,6 +10,7 @@ describe("asynchronous workflow continuation", function()
   local original_select
   local original_list
   local original_ctest_run
+  local original_build
 
   before_each(function()
     root = vim.fn.getcwd()
@@ -42,6 +43,7 @@ describe("asynchronous workflow continuation", function()
     local ctest = require("cmake-tools.test.ctest")
     original_list = ctest.list_all_tests
     original_ctest_run = ctest.run
+    original_build = cmake.build
     execute = utils.execute
     launches = 0
     pending = nil
@@ -58,6 +60,7 @@ describe("asynchronous workflow continuation", function()
     local ctest = require("cmake-tools.test.ctest")
     ctest.list_all_tests = original_list
     ctest.run = original_ctest_run
+    cmake.build = original_build
     vim.cmd("cd " .. vim.fn.fnameescape(root))
     vim.fn.delete(dir, "rf")
   end)
@@ -153,6 +156,36 @@ describe("asynchronous workflow continuation", function()
       )
     )
     assert.equals(1, launches)
+    assert.equals(1, #results)
+    assert.is_false(results[1]:is_ok())
+  end)
+
+  it("does not launch a quick build selected in a previous project", function()
+    local selection
+    local builds = 0
+    local results = {}
+    cmake.get_config().build_targets = function()
+      return require("cmake-tools.result"):new(require("cmake-tools.types").SUCCESS, {
+        targets = { "app" },
+        display_targets = { "app" },
+      })
+    end
+    vim.ui.select = function(_, _, callback)
+      selection = callback
+    end
+    cmake.build = function()
+      builds = builds + 1
+    end
+    cmake.quick_build({ fargs = {} }, function(result)
+      table.insert(results, result)
+    end)
+    assert.is_function(selection)
+    vim.cmd("cd " .. vim.fn.fnameescape(dir .. "/b"))
+    selection("app", 1)
+    assert.is_true(vim.wait(5000, function()
+      return builds > 0 or #results > 0
+    end, 20))
+    assert.equals(0, builds)
     assert.equals(1, #results)
     assert.is_false(results[1]:is_ok())
   end)

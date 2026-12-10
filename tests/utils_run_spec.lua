@@ -129,4 +129,63 @@ describe("utils.run", function()
     assert.truthy(calls[1].message:find("cannot start fixture", 1, true))
     assert.equals(1, stub_notification.stop_calls)
   end)
+
+  it("rejects an overlapping dispatch to the same backend without losing its owner", function()
+    local exit
+    local starts = 0
+    local stops = 0
+    stub_runner.run = function(_, _, _, _, _, _, on_exit)
+      starts = starts + 1
+      exit = on_exit
+    end
+    stub_runner.stop = function()
+      stops = stops + 1
+      exit(1)
+    end
+    package.loaded["cmake-tools.executors"].fake = stub_runner
+    local utils = require("cmake-tools.utils")
+    local opts = { name = "fake", opts = {} }
+    local first
+    local second
+    utils.run("ctest", "", {}, {}, vim.loop.cwd(), opts, function(result)
+      first = result
+    end)
+    utils.execute("cmake", "", {}, {}, vim.loop.cwd(), opts, function(result)
+      second = result
+    end)
+    assert.equals(1, starts)
+    assert.is_not_nil(second)
+    assert.equals(require("cmake-tools.types").ANOTHER_JOB_RUNNING, second.code)
+    utils.stop_executor(opts)
+    assert.equals(0, stops)
+    assert.is_nil(first)
+    utils.stop_runner(opts)
+    assert.equals(1, stops)
+    assert.is_false(first:is_ok())
+  end)
+
+  it("does not let the executor stop a runner on a shared backend", function()
+    local exit
+    local stops = 0
+    stub_runner.run = function(_, _, _, _, _, _, on_exit)
+      exit = on_exit
+    end
+    stub_runner.stop = function()
+      stops = stops + 1
+      exit(1)
+    end
+    package.loaded["cmake-tools.executors"].fake = stub_runner
+    local utils = require("cmake-tools.utils")
+    local opts = { name = "fake", opts = {} }
+    local completed
+    utils.run("ctest", "", {}, {}, vim.loop.cwd(), opts, function(result)
+      completed = result
+    end)
+    utils.stop_executor(opts)
+    assert.equals(0, stops)
+    assert.is_nil(completed)
+    utils.stop_runner(opts)
+    assert.equals(1, stops)
+    assert.is_false(completed:is_ok())
+  end)
 end)

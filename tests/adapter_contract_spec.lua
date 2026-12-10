@@ -73,4 +73,31 @@ describe("process adapter behavior", function()
     table.sort(difference)
     assert.same({ 1, 3 }, difference)
   end)
+
+  it("reports Overseer task creation failure through the completion callback", function()
+    local old_overseer = package.loaded.overseer
+    local old_adapter = package.loaded["cmake-tools.overseer"]
+    package.loaded.overseer = {
+      new_task = function()
+        error("fixture task creation failure")
+      end,
+    }
+    package.loaded["cmake-tools.overseer"] = nil
+    local ok, err = pcall(function()
+      local adapter = require("cmake-tools.overseer")
+      local calls = 0
+      local code
+      adapter.run("cmake", "", {}, {}, vim.loop.cwd(), { new_task_opts = {} }, function(value)
+        calls = calls + 1
+        code = value
+      end)
+      assert.equals(1, calls)
+      assert.is_not_nil(code)
+      assert.is_not_equal(0, code)
+      assert.is_false(adapter.has_active_job({}))
+    end)
+    package.loaded.overseer = old_overseer
+    package.loaded["cmake-tools.overseer"] = old_adapter
+    assert.is_true(ok, err)
+  end)
 end)
