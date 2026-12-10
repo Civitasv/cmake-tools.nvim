@@ -150,28 +150,33 @@ describe("real optional UI and debug integration", function()
     require("telescope.actions").close(buf)
   end)
 
-  it("launches through actual nvim-dap and delivers the executable and argument boundaries", function()
-    local dap = require("dap")
-    local observed = dir .. "/launch.json"
-    dap.adapters.fixture = {
-      type = "executable",
-      command = "python3",
-      args = { root .. "/tests/fixtures/dap_adapter.py", observed },
-    }
-    cmake.debug({ target = "app", args = { "two words", "second" } })
-    assert.is_true(vim.wait(30000, function()
-      return vim.fn.filereadable(observed) == 1
-    end, 20))
-    local launch = vim.json.decode(table.concat(vim.fn.readfile(observed), "\n"))
-    assert.equals(dir .. "/build/app", launch.program)
-    assert.same({ "two words", "second" }, launch.args)
-    assert.is_true(vim.wait(10000, function()
-      return dap.session() == nil
-    end, 20))
-  end)
+  it(
+    "launches through actual nvim-dap and delivers the executable and argument boundaries",
+    function()
+      local dap = require("dap")
+      local observed = dir .. "/launch.json"
+      dap.adapters.fixture = {
+        type = "executable",
+        command = "python3",
+        args = { root .. "/tests/fixtures/dap_adapter.py", observed },
+      }
+      cmake.debug({ target = "app", args = { "two words", "second" } })
+      assert.is_true(vim.wait(30000, function()
+        return vim.fn.filereadable(observed) == 1
+      end, 20))
+      local launch = vim.json.decode(table.concat(vim.fn.readfile(observed), "\n"))
+      assert.equals(dir .. "/build/app", launch.program)
+      assert.same({ "two words", "second" }, launch.args)
+      assert.is_true(vim.wait(10000, function()
+        return dap.session() == nil
+      end, 20))
+    end
+  )
 
   it("renders through actual nvim-notify and stops the progress timer", function()
-    require("notify").setup({ stages = "static" })
+    local notify = require("notify")
+    notify.setup({ stages = "static" })
+    notify.clear_history()
     local Notification = require("cmake-tools.notification")
     Notification.setup({
       runner = { enabled = true },
@@ -181,7 +186,13 @@ describe("real optional UI and debug integration", function()
     })
     local notification = Notification:new("executor")
     notification:notify("fixture", "info")
-    assert.is_not_nil(notification.id)
+    -- nvim-notify schedules calls made during startup and returns no record immediately.
+    assert.is_true(vim.wait(5000, function()
+      return #notify.history({ include_hidden = true }) > 0
+    end, 20))
+    local record = notify.history({ include_hidden = true })[1]
+    assert.same({ "fixture" }, record.message)
+    assert.equals("CMakeTools", record.title[1])
     notification:startSpinner()
     assert.is_true(notification.spinnerRunning)
     notification:stopSpinner()

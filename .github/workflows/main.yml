@@ -91,3 +91,24 @@ jobs:
           ./scripts/test-plugin-deps
       - name: Exercise real optional integrations
         run: ./scripts/test tests/integration/optional_plugins.lua
+
+  windows-smoke:
+    name: Windows native CMake workflow (smoke)
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          version: stable
+          neovim: true
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Prepare test dependencies
+        shell: pwsh
+        run: |
+          cmake --version
+          ninja --version
+          git clone --depth 1 https://github.com/nvim-lua/plenary.nvim.git deps/plenary.nvim
+      - name: Run native Windows workflow
+        shell: pwsh
+        run: ./scripts/test-windows.ps1 tests/integration/windows_workflow.lua

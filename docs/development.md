@@ -51,3 +51,7 @@ paths. A passing suite does not certify features absent from the matrix.
 Run `./scripts/test-plugin-deps` and `./scripts/test tests/integration/optional_plugins.lua`
 with tmux and Python 3 installed. The separate CI lane loads pinned real plugins.
 The DAP peer is a deterministic protocol fixture, not an actual debugger.
+
+On Windows, run `./scripts/test-windows.ps1 tests/integration/windows_workflow.lua`
+from a developer PowerShell with the MSVC toolchain and Ninja. This is a focused
+Windows workflow lane, not yet a port of the whole POSIX regression suite.
