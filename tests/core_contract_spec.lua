@@ -125,4 +125,26 @@ describe("CMake core behavior", function()
     assert.equals("app", restored.launch_target)
     assert.equals(dir .. "/build", restored:build_directory_path())
   end)
+
+  it("round trips project selections through persisted session data", function()
+    local session = require("cmake-tools.session")
+    local const = require("cmake-tools.const")
+    local Config = require("cmake-tools.config")
+    session.setup(const)
+    local config = Config:new(const)
+    config.cwd = dir
+    config.build_type = "Debug"
+    config.build_target = { "app" }
+    config.launch_target = "app"
+    config.target_settings.app = { args = { "argument" }, env = { MODE = "test" } }
+    config:update_build_dir(dir .. "/build", dir .. "/build")
+    session.save(dir, config)
+    local loaded = session.load(dir)
+    assert.equals("Debug", loaded.build_type)
+    assert.same({ "app" }, loaded.build_target)
+    assert.equals("app", loaded.launch_target)
+    assert.same(config.target_settings, loaded.target_settings)
+    local restored = session.update(Config:new(const), loaded)
+    assert.equals(dir .. "/build", restored:build_directory_path())
+  end)
 end)
