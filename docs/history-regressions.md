@@ -14,16 +14,16 @@ read for concrete reproductions. Issue references belong here, not test names.
 | #333, #325, #313, #227, #148 | Optional build presets, preset targets and association | preset_workflow_spec; no-build and switching scenarios remain |
 | #397, #323, #162, #112, #164 | Settings arrays and defaults preserved | lifecycle_contract_spec; migration and dirty overrides need expansion |
 | #401, #124, #169, #133 | Project change and enter event | lifecycle_contract_spec |
-| #321, #261, #249, #23 | Specific target and backend flag ordering | cmake_workflow_spec; multi-target isolation and real native flag forwarding remain |
-| #394, #284, #100, #90, #339 | Wrapper, arguments, environment and launch cwd | core_contract_spec, process_regression_spec; complete launch contract remains |
+| #321, #261, #249, #23 | Specific target and backend flag ordering | cmake_workflow_spec; workflow_regression_spec covers multi-target isolation and real native flags |
+| #394, #284, #100, #90, #339 | Wrapper, arguments, environment and launch cwd | core_contract_spec, process_regression_spec; workflow_regression_spec covers real launch contract |
 | #212, #345, #341, #195 | CTest discovery and arguments | cmake_workflow_spec, preset_workflow_spec; Windows and failure remain |
 | #179, #176, #154, #142, #95 | Kit and variant macros, defaults, global kits | configuration_contract_spec, lifecycle_contract_spec |
 | #409, #386, #211 | Command registration and lazy loading | public_api_spec; actual lazy manager remains |
 | #199, #198, #248, #174 | Scratch buffer lifecycle and output | process_regression_spec; reopen after deletion remains |
 | #366 | Notification spinner cleanup | utils_run_spec |
-| #322 | Failed build must prevent debug launch | remaining |
-| #385 | Bang configure removes old cache | remaining |
-| #114, #75 | Regenerate-on-save and disabled mode | remaining |
+| #322 | Failed build must prevent debug launch | workflow_regression_spec |
+| #385 | Bang configure removes old cache | workflow_regression_spec |
+| #114, #75 | Regenerate-on-save and disabled mode | workflow_regression_spec; disable-after-enable remains |
 | #281, #266 | Current-file mapping | cmake_workflow_spec; ambiguous and missing targets remain |
 | #414, #399, #412, #381, #330 | Known open defects | record expected correct behavior; reproduce separately before fixes |
 

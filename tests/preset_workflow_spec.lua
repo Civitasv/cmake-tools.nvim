@@ -116,4 +116,28 @@ describe("real preset workflow", function()
     end, 20))
     assert.equals("app_runs", tests[1].name)
   end)
+  it("builds with a configure preset and no explicit build preset", function()
+    local presets = {
+      version = 3,
+      configurePresets = {
+        { name = "dev", generator = "Ninja", binaryDir = "${sourceDir}/out/dev" },
+      },
+    }
+    vim.fn.writefile({ vim.json.encode(presets) }, dir .. "/CMakePresets.json")
+    vim.ui.select = function(items, opts, choose)
+      local wanted = opts.prompt:find("configure", 1, true) and "dev" or "None"
+      for index, item in ipairs(items) do
+        if item == wanted then
+          return choose(item, index)
+        end
+      end
+      error("Preset missing: " .. wanted)
+    end
+    await_result(function(done)
+      cmake.build({ target = "app" }, done)
+    end)
+    local config = cmake.get_config()
+    config.launch_target = "app"
+    assert.is_true(config:get_launch_target():is_ok())
+  end)
 end)

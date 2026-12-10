@@ -127,7 +127,10 @@ describe("CMake workflow regressions", function()
     successful(function(done)
       cmake.build({ bang = true }, done)
     end)
-    assert.is_true(cmake.get_config():get_build_target():is_ok())
+    local config = cmake.get_config()
+    local artifact = config:get_launch_target_from_info(cmake.get_model_info().inspect)
+    assert.is_true(artifact:is_ok(), artifact.message)
+    assert.equals(1, vim.fn.filereadable(artifact.data))
   end)
 
   it("does not launch a debugger when a real build fails", function()
@@ -208,6 +211,60 @@ describe("CMake workflow regressions", function()
     end)
     local info = config:get_code_model_info().inspect
     assert.is_true(config:get_launch_target_from_info(info):is_ok())
+  end)
+
+  it("saves target-specific settings and preserves them independently of base settings", function()
+    configure()
+    successful(function(done)
+      cmake.build({ target = "inspect" }, done)
+    end)
+    local config = cmake.get_config()
+    cmake.target_settings({ fargs = { "inspect" } })
+    local window = require("cmake-tools.window")
+    assert.is_true(window.is_open())
+    local settings = {
+      args = { "one", "two words" },
+      env = { MODE = "override" },
+      inherit_base_environment = true,
+    }
+    local content = vim.split("return " .. vim.inspect(settings), "\n", { plain = true })
+    vim.api.nvim_buf_set_lines(window.bufh, 0, -1, false, content)
+    vim.cmd("write")
+    window.close_menu()
+    assert.same(settings, config.target_settings.inspect)
+    assert.same({}, config.base_settings.env)
+    assert.is_nil(config.target_settings.other)
+  end)
+
+  it("regenerates the real codemodel after saving CMakeLists", function()
+    local const = require("cmake-tools.const")
+    local previous = const.cmake_regenerate_on_save
+    const.cmake_regenerate_on_save = true
+    configure()
+    local ok, err = pcall(function()
+      local calls = 0
+      local result
+      cmake.generate = function(opt, callback)
+        calls = calls + 1
+        return old_generate(opt, function(value)
+          result = value
+          if callback then
+            callback(value)
+          end
+        end)
+      end
+      vim.cmd("edit " .. vim.fn.fnameescape(dir .. "/CMakeLists.txt"))
+      vim.api.nvim_buf_set_lines(0, -1, -1, false, { "add_custom_target(regenerated)" })
+      vim.cmd("write")
+      assert.is_true(vim.wait(30000, function()
+        return result ~= nil
+      end, 20))
+      assert.is_true(result:is_ok(), result.message)
+      assert.equals(1, calls)
+      assert.is_not_nil(cmake.get_model_info().regenerated)
+    end)
+    const.cmake_regenerate_on_save = previous
+    assert.is_true(ok, err)
   end)
 
   it("opens an existing CMake cache through the public command", function()
