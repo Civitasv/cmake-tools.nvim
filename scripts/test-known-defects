@@ -51,3 +51,4 @@ verify_red tests/known_failures/stale_file_api_repro.lua "RED: select codemodel 
 verify_red tests/known_failures/preset_regex_repro.lua "RED: nonmatching preset regex"
 verify_red tests/known_failures/clean_unconfigured_repro.lua "RED: no-op clean must complete"
 verify_red tests/known_failures/quickstart_cpp_library_repro.lua "RED: generated C++ library configuration"
+verify_red tests/known_failures/ctest_multiple_args_repro.lua "RED: CTest multiple argument boundaries"

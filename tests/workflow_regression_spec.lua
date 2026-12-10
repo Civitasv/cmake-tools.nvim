@@ -411,4 +411,25 @@ describe("CMake workflow regressions", function()
     local binary = vim.fn.has("win32") == 1 and "inspect.exe" or "inspect"
     assert.equals(1, vim.fn.filereadable(dir .. "/wrapped install/bin/" .. binary))
   end)
+
+  it("updates source hints via the registered cursor event", function()
+    local const = require("cmake-tools.const")
+    local previous = const.cmake_virtual_text_support
+    const.cmake_virtual_text_support = true
+    local ok, err = pcall(function()
+      configure()
+      cmake.register_autocmd()
+      vim.cmd("edit " .. vim.fn.fnameescape(dir .. "/inspect.c"))
+      local buf = vim.api.nvim_get_current_buf()
+      local config = cmake.get_config()
+      config:update_targets()
+      vim.api.nvim_exec_autocmds("CursorMoved", { buffer = buf })
+      local hints = require("cmake-tools.hints")
+      local marks = vim.api.nvim_buf_get_extmarks(buf, hints.ns_id, 0, -1, { details = true })
+      assert.equals(1, #marks)
+      assert.equals("executable(inspect)", marks[1][4].virt_text[1][1])
+    end)
+    const.cmake_virtual_text_support = previous
+    assert.is_true(ok, err)
+  end)
 end)

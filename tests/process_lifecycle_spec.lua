@@ -75,4 +75,32 @@ describe("process cancellation and reentry", function()
     assert.is_true(result:is_ok())
     assert.equals(2, calls)
   end)
+
+  it("cancels an actual configure while CMake is evaluating its project", function()
+    vim.fn.writefile({
+      "cmake_minimum_required(VERSION 3.15)",
+      "project(fixture NONE)",
+      'file(WRITE "${CMAKE_BINARY_DIR}/entered" "started")',
+      'execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 20)',
+    }, dir .. "/CMakeLists.txt")
+    local config = cmake.get_config()
+    config:update_build_dir(dir .. "/build", dir .. "/build")
+    config.base_settings.generate_options = { "-G", "Ninja" }
+    local completed
+    local count = 0
+    cmake.generate({ fargs = {} }, function(value)
+      count = count + 1
+      completed = value
+    end)
+    assert.is_true(vim.wait(10000, function()
+      return vim.fn.filereadable(dir .. "/build/entered") == 1
+    end, 20))
+    cmake.stop_executor()
+    assert.is_true(vim.wait(10000, function()
+      return completed ~= nil
+    end, 20))
+    assert.is_false(completed:is_ok())
+    assert.equals(1, count)
+    assert.is_false(utils.has_active_job(opts, opts))
+  end)
 end)

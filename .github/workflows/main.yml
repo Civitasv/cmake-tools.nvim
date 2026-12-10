@@ -189,3 +189,20 @@ jobs:
       - run: make deps/plenary.nvim
       - run: ./scripts/test tests/integration/minimum_version.lua
       - run: ./scripts/test-known-defects minimum_version
+
+  cross-toolchain:
+    name: Real ARM cross toolchain kit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          version: stable
+          neovim: true
+      - name: Prepare cross toolchain
+        run: |
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y cmake ninja-build gcc-arm-linux-gnueabihf
+          make deps/plenary.nvim
+      - run: ./scripts/test tests/integration/cross_toolchain.lua
