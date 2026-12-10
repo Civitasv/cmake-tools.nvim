@@ -158,7 +158,7 @@ end
 function _terminal.send_data_to_terminal(buffer_idx, cmd, opts)
   if not opts or not opts.do_not_add_newline then
     if osys.iswin32 then
-      cmd = cmd .. " \r"
+      cmd = cmd .. " \r\n"
     elseif osys.ismac then
       cmd = cmd .. " \n"
     elseif osys.islinux then
@@ -553,7 +553,11 @@ local get_command_handling_on_exit = function()
     elseif is_cmd() then
       exit_code_file_path = exit_code_file_path:gsub("/", "\\")
       lock_file_path = lock_file_path:gsub("/", "\\")
-      return 'echo !errorlevel! > "' .. exit_code_file_path .. '" & del /Q "' .. lock_file_path .. '"'
+      return 'echo !errorlevel! > "'
+        .. exit_code_file_path
+        .. '" & del /Q "'
+        .. lock_file_path
+        .. '"'
     else
       -- bash-like on windows
       exit_code_file_path = exit_code_file_path:gsub("\\", "/")
@@ -599,8 +603,12 @@ function _terminal.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output
     -- Escape all special pattern characters
     local escapedCwd = cwd:gsub("([%^%$%(%)%%%.%[%]%*%+%-%?])", "%%%1")
     cmd = cmd:gsub(escapedCwd, (osys.iswin32 and is_windows_shell()) and ".\\" or "./")
-    if osys.iswin32 and not is_windows_shell() then
-      cwd = cwd:gsub("\\", "/")
+    if osys.iswin32 then
+      if is_cmd() then
+        cwd = cwd:gsub("/", "\\")
+      elseif not is_windows_shell() then
+        cwd = cwd:gsub("\\", "/")
+      end
     end
     cwd = utils.shell_quote(cwd)
     local envTbl = {}
@@ -645,7 +653,7 @@ function _terminal.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output
         shell_prefix = vim.o.shell .. ' -Command "'
         cd_sep = is_pwsh() and " && " or "; " -- 5.1 vs pwsh 7+
       else
-        shell_prefix = 'cmd /V:ON /C "'
+        shell_prefix = 'cmd /D /V:ON /S /C "'
         cd_sep = " && "
         chain_symb = " & "
       end

@@ -381,7 +381,8 @@ function Config:check_build_target()
   end
 
   -- 2. not select build target yet
-  local target_name = type(self.build_target) == "table" and self.build_target[1] or self.build_target
+  local target_name = type(self.build_target) == "table" and self.build_target[1]
+    or self.build_target
   if type(target_name) ~= "string" then
     return Result:new(Types.NOT_SELECT_BUILD_TARGET, nil, "You need to select Build target first")
   end
@@ -605,7 +606,11 @@ function Config:update_build_type()
   end
   local generator = configure_preset.generator or ""
   if not configuration_types then
-    if generator == "Ninja Multi-Config" or generator == "Xcode" or generator:match("^Visual Studio") then
+    if
+      generator == "Ninja Multi-Config"
+      or generator == "Xcode"
+      or generator:match("^Visual Studio")
+    then
       self.build_type = build_type_from_build_preset
     end
     return

@@ -41,9 +41,11 @@ describe("Windows native terminal shell", function()
       done,
       function() end
     )
-    assert.is_true(vim.wait(10000, function()
+    local completed = vim.wait(10000, function()
       return code ~= nil
-    end, 20))
+    end, 20)
+    local output = vim.api.nvim_buf_get_lines(terminal.id, 0, -1, false)
+    assert.is_true(completed, table.concat(output, "\n"))
     assert.equals(0, code)
     assert.equals(1, vim.fn.filereadable(dir .. "/two words.txt"))
     code = nil

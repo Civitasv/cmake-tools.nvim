@@ -289,7 +289,10 @@ function Preset:get_build_configuration_types()
   local multi_configuration_generator = { "Visual Studio", "Xcode", "Ninja Multi-Config" }
   local support_multi_configuration = false
   for i, val in ipairs(multi_configuration_generator) do
-    if val == generator or (val == "Visual Studio" and generator and generator:match("^Visual Studio")) then
+    if
+      val == generator
+      or (val == "Visual Studio" and generator and generator:match("^Visual Studio"))
+    then
       support_multi_configuration = true
     end
   end
