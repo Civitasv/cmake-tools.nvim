@@ -86,4 +86,48 @@ describe("native terminal execution", function()
     assert.equals(0, code)
     assert.same({ "script" }, vim.fn.readfile(dir .. "/result.txt"))
   end)
+
+  it("preserves literal shell metacharacters and spaces in arguments and environment", function()
+    local script = dir .. "/inspect.cmake"
+    vim.fn.writefile({
+      'file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/literal.txt" "$ENV{MODE}|${CMAKE_ARGV3}|${CMAKE_ARGV4}")',
+    }, script)
+    local code
+    terminal.run(
+      "cmake",
+      "",
+      { MODE = "two words" },
+      { "-P", script, "$HOME;literal", "" },
+      dir,
+      opts,
+      function(value)
+        code = value
+      end,
+      function() end
+    )
+    assert.is_true(vim.wait(10000, function()
+      return code ~= nil
+    end, 20))
+    assert.equals(0, code)
+    assert.same({ "two words|$HOME;literal|" }, vim.fn.readfile(dir .. "/literal.txt"))
+  end)
+
+  it("reports failure when the terminal is closed during a task", function()
+    local code
+    local count = 0
+    terminal.run("cmake", "", {}, { "-E", "sleep", "20" }, dir, opts, function(value)
+      count = count + 1
+      code = value
+    end, function() end)
+    assert.is_true(vim.wait(5000, function()
+      local pid = vim.api.nvim_buf_get_var(terminal.id, "terminal_job_pid")
+      return #vim.api.nvim_get_proc_children(pid) > 0
+    end, 20))
+    vim.api.nvim_buf_delete(terminal.id, { force = true })
+    assert.is_true(vim.wait(5000, function()
+      return code ~= nil
+    end, 20))
+    assert.not_equals(0, code)
+    assert.equals(1, count)
+  end)
 end)
