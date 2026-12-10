@@ -153,4 +153,23 @@ describe("CMake core behavior", function()
       vim.fs.normalize(restored:build_directory_path())
     )
   end)
+
+  it("preserves per-project settings overrides while retaining new setup defaults", function()
+    local session = require("cmake-tools.session")
+    local Config = require("cmake-tools.config")
+    local const = require("cmake-tools.const")
+    session.setup(const)
+    local config = Config:new(const)
+    config.cwd = dir
+    config.base_settings.env = { MODE = "local" }
+    config.base_settings.generate_options = { "-DLOCAL=1" }
+    session.save(dir, config)
+    local defaults = Config:new(const)
+    defaults.base_settings.env = { NEW = "default" }
+    defaults.base_settings.build_options = { "--parallel", "3" }
+    local result = session.update(defaults, session.load(dir))
+    assert.same({ MODE = "local", NEW = "default" }, result.base_settings.env)
+    assert.same({ "-DLOCAL=1" }, result:generate_options())
+    assert.same({ "--parallel", "3" }, result:build_options())
+  end)
 end)

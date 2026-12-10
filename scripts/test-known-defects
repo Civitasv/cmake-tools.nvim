@@ -42,3 +42,7 @@ verify_red tests/known_failures/symlink_replace_repro.lua "RED: replace old data
 verify_red tests/known_failures/async_project_switch_repro.lua "RED: configure completion crossed project boundary"
 verify_red tests/known_failures/disable_regenerate_repro.lua "RED: disabled regeneration handler retained"
 verify_red tests/known_failures/lsp_native_repro.lua "RED: native LSP restart without legacy command"
+verify_red tests/known_failures/stale_file_api_repro.lua "RED: select codemodel via current index"
+verify_red tests/known_failures/preset_regex_repro.lua "RED: nonmatching preset regex"
+verify_red tests/known_failures/clean_unconfigured_repro.lua "RED: no-op clean must complete"
+verify_red tests/known_failures/quickstart_cpp_library_repro.lua "RED: generated C++ library configuration"

@@ -333,4 +333,78 @@ describe("CMake workflow regressions", function()
     cmake.debug = old
     assert.is_true(ok, err)
   end)
+
+  it("selects the correct executable when a source belongs to multiple targets", function()
+    vim.fn.writefile({ "add_executable(second inspect.c)" }, dir .. "/CMakeLists.txt", "a")
+    configure()
+    vim.cmd("edit " .. vim.fn.fnameescape(dir .. "/inspect.c"))
+    local observed
+    local previous = cmake.run
+    cmake.run = function(opt)
+      observed = opt.target
+    end
+    local ok, err = pcall(function()
+      vim.ui.select = function(items, _, choose)
+        for index, item in ipairs(items) do
+          if item == "second (executable)" then
+            return choose(item, index)
+          end
+        end
+        error("second target missing")
+      end
+      cmake.run_current_file({ fargs = {} })
+      assert.is_true(vim.wait(5000, function()
+        return observed ~= nil
+      end, 20))
+      assert.equals("second", observed)
+      observed = nil
+      vim.ui.select = function(_, _, choose)
+        choose(nil, nil)
+      end
+      cmake.run_current_file({ fargs = {} })
+      vim.wait(100, function()
+        return observed ~= nil
+      end, 10)
+      assert.is_nil(observed)
+      vim.cmd("edit " .. vim.fn.fnameescape(dir .. "/unrelated.c"))
+      cmake.run_current_file({ fargs = {} })
+      assert.is_nil(observed)
+    end)
+    cmake.run = previous
+    assert.is_true(ok, err)
+  end)
+
+  it("opens a quick build picker and does not replace the stored target", function()
+    configure()
+    cmake.get_config().build_target = { "other" }
+    vim.ui.select = function(items, _, choose)
+      for index, item in ipairs(items) do
+        if item == "inspect (executable)" then
+          return choose(item, index)
+        end
+      end
+      error("inspect target missing")
+    end
+    successful(function(done)
+      cmake.quick_build({ fargs = {} }, done)
+    end)
+    assert.same({ "other" }, cmake.get_build_target())
+    local artifact = cmake.get_config():get_launch_target_from_info(cmake.get_model_info().inspect)
+    assert.is_true(artifact:is_ok(), artifact.message)
+  end)
+
+  it("uses the requested install wrapper and installs the executable", function()
+    configure()
+    successful(function(done)
+      cmake.build({ target = "inspect" }, done)
+    end)
+    successful(function(done)
+      cmake.install({
+        wrap_call = { "cmake", "-E", "env" },
+        fargs = { "--prefix", dir .. "/wrapped install" },
+      }, done)
+    end)
+    local binary = vim.fn.has("win32") == 1 and "inspect.exe" or "inspect"
+    assert.equals(1, vim.fn.filereadable(dir .. "/wrapped install/bin/" .. binary))
+  end)
 end)
