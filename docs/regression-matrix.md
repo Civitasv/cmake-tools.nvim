@@ -1,5 +1,7 @@
 # v2 regression matrix
 
+**Fix batch:** All 19 recorded Red contracts have been promoted to mandatory passing tests. The historical baseline evidence below describes v1, not the current fix status. Full CI must confirm the fix batch before the gate opens.
+
 Baseline production code: v1 master `9b6b06f8`.
 Verified test commit: `02405726`, [PR CI run 48539687516](https://github.com/Civitasv/cmake-tools.nvim/actions/runs/48539687516).
 All seven jobs passed: 69 regular tests in 16 suites on each of three

@@ -29,7 +29,8 @@ describe("automatic configure and run contract", function()
       return result ~= nil
     end, 20))
     assert.is_true(result:is_ok(), result.message)
-    local built = vim.fn.filereadable(dir .. "/build/app")
+    local binary = vim.fn.has("win32") == 1 and "app.exe" or "app"
+    local built = vim.fn.filereadable(dir .. "/build/" .. binary)
     vim.cmd("cd " .. vim.fn.fnameescape(root))
     vim.fn.delete(dir, "rf")
     assert.equals(1, built, "RED: selected target not built after configure")

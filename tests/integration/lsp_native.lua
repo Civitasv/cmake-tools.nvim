@@ -26,11 +26,21 @@ describe("native LSP refresh without nvim-lspconfig", function()
       return client and client.initialized
     end, 20))
     assert.equals(0, vim.fn.exists(":LspRestart"))
-    local ok = pcall(cmake.configure_compile_commands)
-    vim.lsp.stop_client(id, true)
+    local ok, err = pcall(cmake.configure_compile_commands)
+    assert.is_true(ok, err)
+    local new_id
+    assert.is_true(vim.wait(10000, function()
+      for _, client in ipairs(vim.lsp.get_clients({ name = "clangd", bufnr = 0 })) do
+        if client.id ~= id and client.initialized then
+          new_id = client.id
+          return true
+        end
+      end
+      return false
+    end, 20))
+    vim.lsp.stop_client(new_id, true)
     vim.cmd("enew!")
     vim.cmd("cd " .. vim.fn.fnameescape(root))
     vim.fn.delete(dir, "rf")
-    assert.is_true(ok, "RED: native LSP restart without legacy command")
   end)
 end)
