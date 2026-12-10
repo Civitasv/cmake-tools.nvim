@@ -8,6 +8,8 @@ describe("Windows native terminal shell", function()
     assert.equals(1, vim.fn.has("win32"))
     dir = vim.fs.normalize(vim.fn.tempname()) .. " project"
     vim.fn.mkdir(dir, "p")
+    -- The isolated editor has never started interactively; create its data root.
+    vim.fn.mkdir(vim.fn.stdpath("data"), "p")
     terminal = require("cmake-tools.terminal")
     opts = vim.deepcopy(require("cmake-tools.const").cmake_runner.default_opts.terminal)
     opts.use_shell_alias = false

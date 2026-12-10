@@ -42,6 +42,9 @@ describe("CMake workflow regressions", function()
     vim.cmd("cd " .. vim.fn.fnameescape(dir))
     cmake = require("cmake-tools")
     old_select = vim.ui.select
+    vim.ui.select = function(_, _, choose)
+      choose(nil, nil)
+    end
     old_dap = package.loaded.dap
     old_build = cmake.build
     old_generate = cmake.generate
@@ -240,8 +243,8 @@ describe("CMake workflow regressions", function()
     local const = require("cmake-tools.const")
     local previous = const.cmake_regenerate_on_save
     const.cmake_regenerate_on_save = true
-    configure()
     local ok, err = pcall(function()
+      configure()
       local calls = 0
       local result
       cmake.generate = function(opt, callback)

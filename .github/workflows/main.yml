@@ -126,6 +126,7 @@ jobs:
           $all = @(Get-ChildItem tests -Recurse -Filter "*_spec.lua" | Where-Object Name -ne "native_terminal_spec.lua" | Sort-Object FullName | ForEach-Object FullName)
           $all += "tests/integration/windows_workflow.lua"
           $all += "tests/integration/windows_terminal.lua"
+          $all += "tests/integration/windows_path_repros.lua"
           $files = @(for ($i=0; $i -lt $all.Count; $i++) { if ($i % 4 -eq ${{ matrix.shard }}) { $all[$i] } })
           if ($files.Count -eq 0) { throw "Empty Windows shard" }
           ./scripts/test-windows.ps1 -Files $files

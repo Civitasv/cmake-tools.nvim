@@ -40,6 +40,9 @@ describe("real CMake project workflow", function()
     vim.cmd("cd " .. vim.fn.fnameescape(dir))
     cmake = require("cmake-tools")
     select_before = vim.ui.select
+    vim.ui.select = function(_, _, choose)
+      choose(nil, nil)
+    end
     run_before = require("cmake-tools.utils").run
     dap_before = package.loaded.dap
     telescope_before = package.loaded.telescope

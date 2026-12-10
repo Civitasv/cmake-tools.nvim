@@ -15,9 +15,14 @@ describe("real cross toolchain kit workflow", function()
       "set(CMAKE_SYSTEM_PROCESSOR arm)",
       "set(CMAKE_C_COMPILER arm-linux-gnueabihf-gcc)",
     }, dir .. "/toolchain.cmake")
-    vim.fn.writefile({ vim.json.encode({
-      { name = "arm", generator = "Ninja", toolchainFile = dir .. "/toolchain.cmake" },
-    }) }, dir .. "/CMakeKits.json")
+    vim.fn.writefile(
+      {
+        vim.json.encode({
+          { name = "arm", generator = "Ninja", toolchainFile = dir .. "/toolchain.cmake" },
+        }),
+      },
+      dir .. "/CMakeKits.json"
+    )
     vim.cmd("cd " .. vim.fn.fnameescape(dir))
     local cmake = require("cmake-tools")
     cmake.setup({
@@ -39,7 +44,8 @@ describe("real cross toolchain kit workflow", function()
     end, 20))
     assert.is_true(result:is_ok(), result.message)
     assert.same({ "TRUE" }, vim.fn.readfile(dir .. "/build/cross.txt"))
-    local header = vim.fn.system({ "arm-linux-gnueabihf-readelf", "-h", dir .. "/build/libfixture.a" })
+    local header =
+      vim.fn.system({ "arm-linux-gnueabihf-readelf", "-h", dir .. "/build/libfixture.a" })
     assert.equals(0, vim.v.shell_error, header)
     assert.is_truthy(header:match("Machine:%s+ARM"))
     vim.cmd("cd " .. vim.fn.fnameescape(root))
