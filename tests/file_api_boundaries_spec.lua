@@ -38,4 +38,54 @@ describe("File API boundaries", function()
     config.launch_target = "lib"
     assert.equals(Types.NOT_EXECUTABLE, config:check_launch_target().code)
   end)
+
+  it("returns a failed result for a missing target reply", function()
+    reply("codemodel-v2-fixture.json", {
+      configurations = {
+        { name = "Debug", targets = { { name = "app", jsonFile = "target-app.json" } } },
+      },
+    })
+    config.launch_target = "app"
+    config.build_target = { "app" }
+    assert.equals(Types.CANNOT_FIND_CODEMODEL_FILE, config:check_launch_target().code)
+    assert.equals(Types.CANNOT_FIND_CODEMODEL_FILE, config:check_build_target().code)
+    assert.equals(Types.CANNOT_FIND_CODEMODEL_FILE, config:build_targets().code)
+    assert.equals(Types.CANNOT_FIND_CODEMODEL_FILE, config:launch_targets().code)
+  end)
+
+  it("returns a failed result for a malformed target reply", function()
+    reply("codemodel-v2-fixture.json", {
+      configurations = {
+        { name = "Debug", targets = { { name = "app", jsonFile = "target-app.json" } } },
+      },
+    })
+    reply("target-app.json", { name = "app", type = 1 })
+    config.launch_target = "app"
+    assert.equals(Types.CANNOT_FIND_CODEMODEL_FILE, config:check_launch_target().code)
+    assert.equals(Types.CANNOT_FIND_CODEMODEL_FILE, config:build_targets().code)
+  end)
+
+  it("rejects a malformed latest index instead of falling back to stale replies", function()
+    reply("codemodel-v2-fixture.json", { configurations = { { name = "Debug", targets = {} } } })
+    reply("index-2026-01-01T00-00-00-0000.json", { reply = 1 })
+    assert.equals(Types.CANNOT_FIND_CODEMODEL_FILE, config:get_codemodel_targets().code)
+    assert.equals(Types.CANNOT_FIND_CODEMODEL_FILE, config:get_cmake_files().code)
+  end)
+
+  it("lists utility targets with no sources without throwing", function()
+    reply("codemodel-v2-fixture.json", {
+      configurations = {
+        { name = "Debug", targets = { { name = "custom", jsonFile = "target-custom.json" } } },
+      },
+    })
+    reply("target-custom.json", {
+      name = "custom",
+      type = "UTILITY",
+      paths = { build = "." },
+    })
+    local result = config:build_targets_with_sources()
+    assert.is_true(result:is_ok())
+    assert.same({ "custom" }, result.data.targets)
+    assert.same({}, result.data.sources)
+  end)
 end)

@@ -192,8 +192,13 @@ jobs:
           neovim: true
       - name: Prepare cross toolchain
         run: |
-          sudo apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
-          sudo apt-get -o Acquire::Retries=3 install -y cmake ninja-build gcc-arm-linux-gnueabihf
+          if ! command -v arm-linux-gnueabihf-gcc >/dev/null; then
+            sudo apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
+            sudo apt-get -o Acquire::Retries=3 install -y gcc-arm-linux-gnueabihf
+          fi
+          command -v cmake
+          command -v ninja
+          command -v arm-linux-gnueabihf-gcc
           make deps/plenary.nvim
       - run: ./scripts/test tests/integration/cross_toolchain.lua
 

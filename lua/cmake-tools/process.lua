@@ -77,7 +77,6 @@ function M.dispatch(spec, get_backend, save_buffers, callback)
 
   ntfy:notify(spec.cmd, "info")
 
-
   local completed = false
   local on_output = notify_update_line(ntfy)
   local function finish(code, startup_error)
