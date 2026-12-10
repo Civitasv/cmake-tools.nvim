@@ -1,0 +1,179 @@
+describe("project lifecycle and user settings", function()
+  local root = vim.fn.getcwd()
+  local dir
+  local cmake
+  local select_before
+  local generate_before
+
+  before_each(function()
+    dir = vim.fn.tempname()
+    vim.fn.mkdir(dir .. "/a", "p")
+    vim.fn.mkdir(dir .. "/b", "p")
+    for _, name in ipairs({ "a", "b" }) do
+      vim.fn.writefile({ "cmake_minimum_required(VERSION 3.15)" }, dir .. "/" .. name .. "/CMakeLists.txt")
+    end
+    vim.cmd("cd " .. vim.fn.fnameescape(dir .. "/a"))
+    cmake = require("cmake-tools")
+    select_before = vim.ui.select
+    generate_before = cmake.generate
+    cmake.setup({
+      cmake_use_preset = false,
+      cmake_build_directory = "out",
+      cmake_regenerate_on_save = false,
+      cmake_virtual_text_support = false,
+      cmake_generate_options = { "-DFIRST=1", "-DSECOND=2" },
+      cmake_build_options = { "--parallel", "2" },
+      cmake_notifications = { executor = { enabled = false }, runner = { enabled = false } },
+    })
+  end)
+
+  after_each(function()
+    vim.ui.select = select_before
+    cmake.generate = generate_before
+    local window = require("cmake-tools.window")
+    if window.is_open() then
+      window.close_menu()
+    end
+    vim.cmd("enew!")
+    vim.cmd("cd " .. vim.fn.fnameescape(root))
+    vim.fn.delete(dir, "rf")
+  end)
+
+  it("isolates selections when changing project directory and emits enter events", function()
+    local events = {}
+    local id = vim.api.nvim_create_autocmd("User", {
+      pattern = "CMakeToolsEnterProject",
+      callback = function()
+        table.insert(events, cmake.get_config().cwd)
+      end,
+    })
+    cmake.get_config().launch_target = "first"
+    vim.cmd("cd " .. vim.fn.fnameescape(dir .. "/b"))
+    assert.is_nil(cmake.get_launch_target())
+    cmake.get_config().launch_target = "second"
+    vim.cmd("cd " .. vim.fn.fnameescape(dir .. "/a"))
+    assert.equals("first", cmake.get_launch_target())
+    vim.api.nvim_del_autocmd(id)
+    assert.same({ dir .. "/b", dir .. "/a" }, events)
+  end)
+
+  it("retains setup arguments and ignores unchanged settings on session restore", function()
+    assert.same({ "-DFIRST=1", "-DSECOND=2" }, cmake.get_generate_options())
+    assert.same({ "--parallel", "2" }, cmake.get_build_options())
+    local session = require("cmake-tools.session")
+    local config = cmake.get_config()
+    session.save(config.cwd, config)
+    local saved = session.load(config.cwd)
+    assert.is_nil(saved.base_settings)
+  end)
+
+  it("persists edits from the base settings popup without dropping the first option", function()
+    local config = cmake.get_config()
+    cmake.settings()
+    local window = require("cmake-tools.window")
+    assert.is_true(window.is_open())
+    local settings = vim.deepcopy(config.base_settings)
+    settings.generate_options = { "-DNEW=1", "-DOTHER=2" }
+    local content = vim.split("return " .. vim.inspect(settings), "\n", { plain = true })
+    vim.api.nvim_buf_set_lines(window.bufh, 0, -1, false, content)
+    vim.cmd("write")
+    assert.same(settings.generate_options, cmake.get_generate_options())
+    window.close_menu()
+  end)
+
+  it("keeps build type unchanged when selection is cancelled", function()
+    local Types = require("cmake-tools.types")
+    cmake.get_config().build_type = "Debug"
+    vim.ui.select = function(_, _, choose)
+      choose(nil, nil)
+    end
+    local result
+    cmake.select_build_type(function(value)
+      result = value
+    end)
+    assert.is_true(vim.wait(5000, function()
+      return result ~= nil
+    end, 20))
+    assert.equals(Types.NOT_SELECT_BUILD_TYPE, result.code)
+    assert.equals("Debug", cmake.get_build_type())
+  end)
+
+  it("selects a kit and variant through the public picker", function()
+    vim.fn.writefile({ '[{"name":"local","generator":"Ninja"}]' }, dir .. "/a/CMakeKits.json")
+    local result
+    vim.ui.select = function(items, _, choose)
+      choose(items[1], 1)
+    end
+    cmake.select_kit(function(value)
+      result = value
+    end)
+    assert.is_true(vim.wait(5000, function()
+      return result ~= nil
+    end, 20))
+    assert.is_true(result:is_ok())
+    assert.equals("local", cmake.get_kit())
+    result = nil
+    vim.ui.select = function(items, _, choose)
+      for index, item in ipairs(items) do
+        if item.short == "Release" then
+          return choose(item, index)
+        end
+      end
+    end
+    cmake.select_build_type(function(value)
+      result = value
+    end)
+    assert.is_true(vim.wait(5000, function()
+      return result ~= nil
+    end, 20))
+    assert.is_true(result:is_ok())
+    assert.equals("Release", cmake.get_build_type())
+  end)
+
+  it("changes build directory and invokes configure", function()
+    local calls = 0
+    cmake.generate = function()
+      calls = calls + 1
+    end
+    cmake.select_build_dir({ args = dir .. "/custom build" })
+    assert.equals(dir .. "/custom build", cmake.get_config():build_directory_path())
+    assert.equals(1, calls)
+  end)
+
+  it("dispatches show, close and stop to the configured executor and runner", function()
+    local utils = require("cmake-tools.utils")
+    local old = {}
+    local calls = {}
+    for _, name in ipairs({
+      "show_executor",
+      "show_runner",
+      "close_executor",
+      "close_runner",
+      "stop_executor",
+      "stop_runner",
+    }) do
+      old[name] = utils[name]
+      utils[name] = function(opts)
+        calls[name] = opts.name
+      end
+    end
+    local ok, err = pcall(function()
+      cmake.open_executor()
+      cmake.open_runner()
+      cmake.close_executor()
+      cmake.close_runner()
+      cmake.stop_executor()
+      cmake.stop_runner()
+      assert.equals(cmake.get_config().executor.name, calls.show_executor)
+      assert.equals(cmake.get_config().runner.name, calls.show_runner)
+      assert.equals(cmake.get_config().executor.name, calls.close_executor)
+      assert.equals(cmake.get_config().runner.name, calls.close_runner)
+      assert.equals(cmake.get_config().executor.name, calls.stop_executor)
+      assert.equals(cmake.get_config().runner.name, calls.stop_runner)
+    end)
+    for name, fn in pairs(old) do
+      utils[name] = fn
+    end
+    assert.is_true(ok, err)
+  end)
+end)

@@ -25,6 +25,30 @@ describe("public CMake integration surface", function()
       "get_launch_targets",
       "get_launch_target_path",
       "get_model_info",
+      "get_config",
+      "get_build_target",
+      "get_build_target_path",
+      "get_launch_target",
+      "get_launch_args",
+      "get_build_environment",
+      "get_run_environment",
+      "get_build_type",
+      "get_kit",
+      "get_configure_preset",
+      "get_build_preset",
+      "get_test_preset",
+      "get_generate_options",
+      "get_build_options",
+      "is_cmake_project",
+      "has_cmake_preset",
+      "launch_args",
+      "open_cache",
+      "open_executor",
+      "open_runner",
+      "close_executor",
+      "close_runner",
+      "stop_executor",
+      "stop_runner",
       "settings",
       "target_settings",
       "select_cwd",
@@ -54,7 +78,36 @@ describe("public CMake integration surface", function()
       "CMakeSelectLaunchTarget",
       "CMakeSettings",
       "CMakeTargetSettings",
+      "CMakeQuickBuild",
+      "CMakeQuickRun",
+      "CMakeBuildCurrentFile",
+      "CMakeRunCurrentFile",
+      "CMakeLaunchArgs",
+      "CMakeSelectBuildType",
+      "CMakeSelectKit",
+      "CMakeSelectConfigurePreset",
+      "CMakeSelectTestPreset",
+      "CMakeSelectBuildTarget",
+      "CMakeSelectCwd",
+      "CMakeSelectBuildDir",
+      "CMakeOpenExecutor",
+      "CMakeOpenRunner",
+      "CMakeOpenCache",
+      "CMakeCloseExecutor",
+      "CMakeCloseRunner",
+      "CMakeStopExecutor",
+      "CMakeStopRunner",
     }) do
+      assert.is_not_nil(commands[name], name)
+    end
+    assert.is_true(commands.CMakeGenerate.bang)
+    assert.is_true(commands.CMakeBuild.bang)
+    assert.equals("*", commands.CMakeGenerate.nargs)
+    assert.equals("*", commands.CMakeBuild.nargs)
+    assert.equals("?", commands.CMakeQuickBuild.nargs)
+    assert.equals("?", commands.CMakeSelectCwd.nargs)
+    assert.equals("*", commands.CMakeRunTest.nargs)
+    for _, name in ipairs({ "CMakeDebug", "CMakeQuickDebug", "CMakeDebugCurrentFile" }) do
       assert.is_not_nil(commands[name], name)
     end
   end)
@@ -74,3 +127,4 @@ describe("public CMake integration surface", function()
     end
   end)
 end)
+
