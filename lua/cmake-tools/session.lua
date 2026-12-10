@@ -148,7 +148,7 @@ function session.update(config, old_config)
   config = vim.tbl_deep_extend("force", config, old_config)
   setmetatable(config, mt)
 
-  if build_directory and old_build_dir then
+  if build_directory then
     config:update_build_dir(build_directory, old_build_dir)
   end
 
