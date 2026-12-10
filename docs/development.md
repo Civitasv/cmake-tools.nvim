@@ -33,9 +33,10 @@ stylua --check -f ./stylua.toml .
 
 The test launcher runs each suite in its own disposable HOME and XDG directories
 and fails for nonzero Neovim exit status or missing/failing Plenary summaries. Tests must not silently
-skip a missing tool. The initial CI uses Linux and two Neovim lanes; these are
-test lanes, not a decision to drop older versions. Expand the matrix before v2
-release. See [regression matrix](regression-matrix.md) for unresolved coverage.
+skip a missing tool. CI runs the complete regular suite on Linux (0.11.5 and stable) and macOS
+(stable), plus native Windows smoke, pinned real optional integrations and
+explicit Red verification. These are test lanes, not a change to minimum
+supported Neovim. Complete the remaining platform obligations before release. See [regression matrix](regression-matrix.md) for unresolved coverage.
 
 ## Definition of done
 

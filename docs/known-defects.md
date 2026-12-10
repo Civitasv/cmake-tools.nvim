@@ -8,9 +8,9 @@ normal CI. No broad refactor may begin with undisclosed regressions.
 
 | Contract | Red reproduction | Status |
 | --- | --- | --- |
-| Selected build target list resolves its artifact | tests/known_failures/build_target_path_repro.lua | Real integration observed exception in CI on both versions, #418 run 48537901070; isolated Red pending |
-| Restore resolved directory even without dirty base settings (#414) | tests/known_failures/session_restore_repro.lua | Known issue, Red pending |
-| Respect build preset configuration for Ninja Multi-Config default configurations (#399) | tests/known_failures/multi_config_repro.lua | Known issue, Red pending |
+| Selected build target list resolves its artifact | tests/known_failures/build_target_path_repro.lua | Real integration observed exception in CI on both versions, #418 run 48537901070; isolated Red verified |
+| Restore resolved directory even without dirty base settings (#414) | tests/known_failures/session_restore_repro.lua | Known issue, Red verified |
+| Respect build preset configuration for Ninja Multi-Config default configurations (#399) | tests/known_failures/multi_config_repro.lua | Known issue, Red verified |
 
 Run each independently (nonzero expected before the fix, zero required after):
 ```sh
@@ -37,3 +37,7 @@ Additional source findings still need executable reproductions:
 
 Never claim the separate Red tests are passing or use generic expected-failure
 wrappers that could hide an unrelated crash. Record actual evidence in PRs.
+
+All six listed Red tests were verified with the specific failure markers in
+[CI run 48539687516](https://github.com/Civitasv/cmake-tools.nvim/actions/runs/48539687516)
+using Neovim 0.11.5. No production fix was made in this PR.
