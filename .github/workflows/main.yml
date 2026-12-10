@@ -57,7 +57,9 @@ jobs:
           nvim --version
           cmake --version
           make test
-
+      - name: Measure real File API model queries
+        if: runner.os == 'Linux' && matrix.neovim == 'stable'
+        run: ./scripts/test tests/integration/model_benchmark.lua
 
   optional-plugins:
     name: Optional plugin integration (pinned real plugins)

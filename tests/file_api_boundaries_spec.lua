@@ -168,4 +168,29 @@ describe("File API boundaries", function()
     assert.is_true(ok, tostring(files))
     assert.same({}, files)
   end)
+
+  it("refreshes source mappings after external CMake publishes a new index", function()
+    local function publish(name, stamp)
+      reply("target-" .. name .. ".json", {
+        name = name,
+        type = "UTILITY",
+        paths = { build = "." },
+      })
+      reply("codemodel-v2-" .. name .. ".json", {
+        configurations = {
+          { name = "Debug", targets = { { name = name, jsonFile = "target-" .. name .. ".json" } } },
+        },
+      })
+      reply("index-" .. stamp .. ".json", {
+        reply = { ["codemodel-v2"] = { jsonFile = "codemodel-v2-" .. name .. ".json" } },
+      })
+    end
+    publish("old", "2026-01-01T00-00-00-0000")
+    assert.same({ "old" }, config:build_targets_with_sources().data.targets)
+    local directory = config.reply_directory.filename
+    local stat = assert(vim.loop.fs_stat(directory))
+    publish("new", "2026-01-01T00-00-01-0000")
+    assert(vim.loop.fs_utime(directory, stat.atime.sec, stat.mtime.sec + 2))
+    assert.same({ "new" }, config:build_targets_with_sources().data.targets)
+  end)
 end)

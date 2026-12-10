@@ -100,4 +100,39 @@ describe("process adapter behavior", function()
     package.loaded["cmake-tools.overseer"] = old_adapter
     assert.is_true(ok, err)
   end)
+
+  it("does not load optional plugins when only their adapters are imported", function()
+    local plugins = { "overseer", "toggleterm", "toggleterm.terminal" }
+    local loaded, preload, adapters = {}, {}, {}
+    local imports = 0
+    for _, name in ipairs(plugins) do
+      loaded[name] = package.loaded[name]
+      preload[name] = package.preload[name]
+      package.loaded[name] = nil
+      package.preload[name] = function()
+        imports = imports + 1
+        return {}
+      end
+    end
+    for _, name in ipairs({ "cmake-tools.overseer", "cmake-tools.toggleterm" }) do
+      adapters[name] = package.loaded[name]
+      package.loaded[name] = nil
+    end
+    local ok, err = pcall(function()
+      local overseer = require("cmake-tools.overseer")
+      local toggleterm = require("cmake-tools.toggleterm")
+      assert.equals(0, imports)
+      assert.is_true(overseer.is_installed())
+      assert.is_true(toggleterm.is_installed())
+      assert.is_true(imports > 0)
+    end)
+    for _, name in ipairs(plugins) do
+      package.loaded[name] = loaded[name]
+      package.preload[name] = preload[name]
+    end
+    for _, name in ipairs({ "cmake-tools.overseer", "cmake-tools.toggleterm" }) do
+      package.loaded[name] = adapters[name]
+    end
+    assert.is_true(ok, err)
+  end)
 end)
