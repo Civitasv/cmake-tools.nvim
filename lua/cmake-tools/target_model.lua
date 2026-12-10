@@ -73,7 +73,12 @@ function M.list(config, opt)
           local source_abs_path = config.cwd .. "/" .. source.path
           table.insert(
             sources,
-            { path = source_abs_path, type = target_type, name = target_name, display_name = display_name }
+            {
+              path = source_abs_path,
+              type = target_type,
+              name = target_name,
+              display_name = display_name,
+            }
           )
         end
       end

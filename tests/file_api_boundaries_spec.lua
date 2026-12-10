@@ -88,4 +88,84 @@ describe("File API boundaries", function()
     assert.same({ "custom" }, result.data.targets)
     assert.same({}, result.data.sources)
   end)
+
+  it("preserves absolute executable and source paths in the target model", function()
+    local artifact = dir .. "/external/app"
+    local source = dir .. "/external/main.c"
+    reply("codemodel-v2-fixture.json", {
+      configurations = {
+        { name = "Debug", targets = { { name = "app", jsonFile = "target-app.json" } } },
+      },
+    })
+    reply("target-app.json", {
+      name = "app",
+      type = "EXECUTABLE",
+      paths = { build = "." },
+      artifacts = { { path = artifact } },
+      sources = { { path = source } },
+    })
+    local result = config:launch_targets_with_sources()
+    assert.is_true(result:is_ok())
+    assert.equals(vim.fs.normalize(artifact), vim.fs.normalize(result.data.abs_paths[1]))
+    assert.equals(vim.fs.normalize(source), vim.fs.normalize(result.data.sources[1].path))
+  end)
+
+  it("refreshes source mappings when the build directory changes", function()
+    local function fixture(name)
+      vim.fn.mkdir(config.reply_directory.filename, "p")
+      reply("codemodel-v2-fixture.json", {
+        configurations = {
+          { name = "Debug", targets = { { name = name, jsonFile = "target-fixture.json" } } },
+        },
+      })
+      reply("target-fixture.json", {
+        name = name,
+        type = "UTILITY",
+        paths = { build = "." },
+      })
+    end
+    fixture("old")
+    assert.same({ "old" }, config:build_targets_with_sources().data.targets)
+    config:update_build_dir(dir .. "/other")
+    fixture("new")
+    assert.same({ "new" }, config:build_targets_with_sources().data.targets)
+  end)
+
+  it("refreshes source mappings when the selected configuration changes", function()
+    reply("codemodel-v2-fixture.json", {
+      configurations = {
+        { name = "Debug", targets = { { name = "debug", jsonFile = "target-debug.json" } } },
+        { name = "Release", targets = { { name = "release", jsonFile = "target-release.json" } } },
+      },
+    })
+    for _, name in ipairs({ "debug", "release" }) do
+      reply("target-" .. name .. ".json", {
+        name = name,
+        type = "UTILITY",
+        paths = { build = "." },
+      })
+    end
+    config.build_type = "Debug"
+    assert.same({ "debug" }, config:build_targets_with_sources().data.targets)
+    config.build_type = "Release"
+    assert.same({ "release" }, config:build_targets_with_sources().data.targets)
+  end)
+
+  it("returns no picker files when a target reply disappears", function()
+    local old = package.loaded["cmake-tools"]
+    package.loaded["cmake-tools"] = {
+      get_config = function()
+        return config
+      end,
+    }
+    local ok, files = pcall(function()
+      return require("cmake-tools.file_picker").get_files_from_target({
+        name = "app",
+        jsonFile = "target-app.json",
+      })
+    end)
+    package.loaded["cmake-tools"] = old
+    assert.is_true(ok, tostring(files))
+    assert.same({}, files)
+  end)
 end)
