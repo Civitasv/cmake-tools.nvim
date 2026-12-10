@@ -98,3 +98,7 @@ The aggregate ci-required check correctly failed. The maintainer requested
 starting scoped architecture extraction; the Windows regression is not waived.
 Existing lifecycle, async project switch, process lifecycle, process regression,
 utils_run and real integration suites remain mandatory for the extraction.
+
+Project/Process: see run 48557947973 at 8752f0dd for verified Red evidence
+(utils_run_spec and workflow_continuation_spec). Green changes submitted;
+all ordinary/real integration lanes remain required, Windows terminal not waived.

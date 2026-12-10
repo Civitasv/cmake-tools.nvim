@@ -100,3 +100,19 @@ adapter behavior. It does not yet implement project revision snapshots,
 cross-project continuation guards, cancellation normalization, backend role
 isolation or truthful Vimux completion. Those need specific Red evidence
 before changing behavior. Full CI on the new commit is required.
+
+## Project and process contract fixes
+
+Red commit 8752f0dd, run 48557947973 (Linux 0.11.5 job 149192168522):
+four added assertions failed for the intended reasons: duplicate completion
+(two callbacks), nil exit code (Lua concatenation exception), source-root
+mutation (wrong compile database published), and obsolete auto-configure
+continuation (no result). The Green attempt uses a project identity/revision
+snapshot and completion guard. Configure snapshots include the resolved build
+directory; recursive workflow continuations allow legitimate configure
+directory resolution but reject explicit source/build directory changes.
+Public Result codes remain unchanged; an obsolete continuation reports
+CMAKE_RUN_FAILED. Existing standalone configure completion still returns its
+actual process result without publishing stale data. Duplicate exit/output
+events are ignored; missing exit code is failure, not success. This is not
+yet a complete cancellation or backend-isolation implementation.

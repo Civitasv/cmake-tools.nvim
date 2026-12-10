@@ -76,6 +76,20 @@ local function get_cmake_configuration_or_notify(callback)
   return result
 end
 
+-- A workflow may continue after a picker or process has completed. Never
+-- start another task using the settings of a newly selected project.
+local function continue_in_project(snapshot, callback, result)
+  if project_context:is_current(snapshot) then
+    return true
+  end
+  if result and not result:is_ok() then
+    callback(result)
+  else
+    callback(Result:new_error(Types.CMAKE_RUN_FAILED, "CMake project changed during workflow"))
+  end
+  return false
+end
+
 --- Generate build system for this project, much like the `cmake command`
 ---@param opt cmake.CommandOpts
 ---@param callback? fun(result: cmake.Result)
@@ -89,13 +103,16 @@ function cmake.generate(opt, callback)
     return
   end
 
-  local project = config
+  local project = project_context:snapshot()
   local clean = opt.bang
   local fargs = opt.fargs or {}
   if clean then
     return cmake.clean(function(result)
       if not result:is_ok() then
         callback(result)
+        return
+      end
+      if not continue_in_project(project, callback, result) then
         return
       end
       -- Clear CMakeCache.txt
@@ -139,6 +156,9 @@ function cmake.generate(opt, callback)
         -- this will also set value for build type from preset.
         -- default to be "Debug"
         return cmake.select_configure_preset(function(result)
+          if not continue_in_project(project, callback, result) then
+            return
+          end
           if not result:is_ok() then
             callback(result)
             return
@@ -181,6 +201,7 @@ function cmake.generate(opt, callback)
 
       local env = environment.get_build_environment(config)
       local cmd = const.cmake_command
+      local configured_project = project_context:snapshot(true)
       return utils.execute(
         cmd,
         config.env_script,
@@ -190,7 +211,7 @@ function cmake.generate(opt, callback)
         config.executor,
         ---@param result cmake.Result
         function(result)
-          if result:is_ok() and config == project then
+          if result:is_ok() and project_context:is_current(configured_project) then
             config:update_targets()
             cmake.configure_compile_commands()
             cmake.create_regenerate_on_save_autocmd()
@@ -206,6 +227,9 @@ function cmake.generate(opt, callback)
   local kits_config = kits.parse(const.cmake_kits_path, config.cwd)
   if kits_config and not config.kit then
     return cmake.select_kit(function(result)
+      if not continue_in_project(project, callback, result) then
+        return
+      end
       if not result:is_ok() then
         callback(result)
         return
@@ -258,6 +282,7 @@ function cmake.generate(opt, callback)
   local env = environment.get_build_environment(config)
   local cmd = const.cmake_command
   env = vim.tbl_extend("keep", env, kit_option.env)
+  local configured_project = project_context:snapshot(true)
   return utils.execute(
     cmd,
     config.env_script,
@@ -266,7 +291,7 @@ function cmake.generate(opt, callback)
     config.cwd,
     config.executor,
     function(result)
-      if result:is_ok() and config == project then
+      if result:is_ok() and project_context:is_current(configured_project) then
         config:update_targets()
         cmake.configure_compile_commands()
         cmake.create_regenerate_on_save_autocmd()
@@ -323,11 +348,15 @@ function cmake.build(opt, callback)
     return
   end
 
+  local project = project_context:snapshot()
   opt = opt or {}
   local clean = opt.bang or false
   local fargs = opt.fargs or {}
   if clean then
     return cmake.clean(function(result)
+      if not continue_in_project(project, callback, result) then
+        return
+      end
       if result:is_ok() then
         cmake.build({ fargs = fargs }, callback)
       else
@@ -340,11 +369,16 @@ function cmake.build(opt, callback)
   if not (config:has_build_directory()) or not (ct.code == Types.SUCCESS) then
     -- configure it
     return cmake.generate({ bang = false, fargs = {} }, function(result)
+      if not continue_in_project(project, callback, result) then
+        return
+      end
       if result:is_ok() then
         if
           config:has_build_directory() and config:get_codemodel_targets().code == Types.SUCCESS
         then
           cmake.build(opt, callback)
+        else
+          callback(Result:new_error(Types.NOT_CONFIGURED, "No CMake codemodel after configure"))
         end
       else
         callback(result)
@@ -358,11 +392,17 @@ function cmake.build(opt, callback)
     local presets = Presets:parse(config.cwd)
     if not config.build_preset then
       return cmake.select_build_preset(function(result)
+        if not continue_in_project(project, callback, result) then
+          return
+        end
         if not result:is_ok() then
           callback(result)
           return
         end
         cmake.generate({ bang = false, fargs = {} }, function(generate_result)
+          if not continue_in_project(project, callback, generate_result) then
+            return
+          end
           if not generate_result:is_ok() then
             callback(generate_result)
             return
@@ -384,6 +424,9 @@ function cmake.build(opt, callback)
   -- If presets exists, use build target from it
   if presets_exists == false and opt.target == nil and config.build_target == nil then
     return cmake.select_build_target(true, function(result)
+      if not continue_in_project(project, callback, result) then
+        return
+      end
       if result:is_ok() then
         cmake.build(opt, callback)
       else
@@ -585,12 +628,16 @@ function cmake.run(opt, callback)
   if check_active_job_and_notify(callback) then
     return
   end
+  local project = project_context:snapshot()
   opt = opt or {}
   opt.fargs = opt.fargs or {}
 
   if opt.target then
     -- explicit target requested. use that instead of the configured one
     return cmake.build({ target = opt.target }, function(build_result)
+      if not continue_in_project(project, callback, build_result) then
+        return
+      end
       if not build_result:is_ok() then
         callback(build_result)
         return
@@ -619,6 +666,9 @@ function cmake.run(opt, callback)
       return cmake.generate(
         { bang = false, fargs = utils.deepcopy(opt.fargs) },
         function(generate_result)
+          if not continue_in_project(project, callback, generate_result) then
+            return
+          end
           if generate_result:is_ok() then
             cmake.run(opt, callback)
           else
@@ -633,6 +683,9 @@ function cmake.run(opt, callback)
     then
       -- Re Select a target that could launch
       return cmake.select_launch_target(false, function(launch_result)
+        if not continue_in_project(project, callback, launch_result) then
+          return
+        end
         if launch_result:is_ok() then
           cmake.run(opt, callback)
         else
@@ -645,6 +698,9 @@ function cmake.run(opt, callback)
       return cmake.build(
         { target = config.launch_target, fargs = utils.deepcopy(opt.fargs) },
         function(build_result)
+          if not continue_in_project(project, callback, build_result) then
+            return
+          end
           if not build_result:is_ok() then
             callback(build_result)
             return
@@ -751,6 +807,7 @@ function cmake.select_build_type(callback)
     end
   end
 
+  local project = project_context:snapshot()
   vim.ui.select(
     types,
     {
@@ -760,6 +817,9 @@ function cmake.select_build_type(callback)
       end,
     },
     vim.schedule_wrap(function(build_type)
+      if not continue_in_project(project, callback) then
+        return
+      end
       if not build_type then
         callback(Result:new_error(Types.NOT_SELECT_BUILD_TYPE, "No build type selected: cancelled"))
         return
@@ -797,10 +857,14 @@ function cmake.select_kit(callback)
       end
     end
 
+    local project = project_context:snapshot()
     vim.ui.select(
       cmake_kits,
       { prompt = "Select cmake kits" },
       vim.schedule_wrap(function(kit)
+        if not continue_in_project(project, callback) then
+          return
+        end
         if not kit then
           callback(Result:new_error(Types.NOT_SELECT_KIT, "No kit selected: cancelled"))
           return
@@ -841,6 +905,7 @@ function cmake.select_configure_preset(callback)
       local p = presets:get_configure_preset(p_name)
       return p.displayName or p.name
     end
+    local project = project_context:snapshot()
     vim.ui.select(
       configure_preset_names,
       {
@@ -848,6 +913,9 @@ function cmake.select_configure_preset(callback)
         format_item = format_preset_name,
       },
       vim.schedule_wrap(function(choice)
+        if not continue_in_project(project, callback) then
+          return
+        end
         if not choice then
           callback(Result:new_error(Types.NOT_SELECT_PRESET, "No configure preset selected"))
           return
@@ -891,6 +959,7 @@ function cmake.select_test_preset(callback)
       local p = presets:get_test_preset(p_name)
       return p.displayName or p.name
     end
+    local project = project_context:snapshot()
     vim.ui.select(
       test_preset_names,
       {
@@ -898,6 +967,9 @@ function cmake.select_test_preset(callback)
         format_item = format_preset_name,
       },
       vim.schedule_wrap(function(choice)
+        if not continue_in_project(project, callback) then
+          return
+        end
         if not choice then
           callback(Result:new_error(Types.NOT_SELECT_PRESET, "No test preset selected"))
           return
@@ -941,10 +1013,14 @@ function cmake.select_build_preset(callback)
       local p = presets:get_build_preset(p_name)
       return p.displayName or p.name
     end
+    local project = project_context:snapshot()
     vim.ui.select(
       build_preset_names,
       { prompt = "Select cmake build presets", format_item = format_preset_name },
       vim.schedule_wrap(function(choice)
+        if not continue_in_project(project, callback) then
+          return
+        end
         if not choice then
           callback(Result:new_error(Types.NOT_SELECT_PRESET, "No build preset selected"))
           return
@@ -1017,10 +1093,14 @@ function cmake.select_build_target(regenerate, callback)
     end
   end
   local targets, display_targets = targets_res.data.targets, targets_res.data.display_targets
+  local project = project_context:snapshot()
   vim.ui.select(
     display_targets,
     { prompt = "Select build target" },
     vim.schedule_wrap(function(_, idx)
+      if not continue_in_project(project, callback) then
+        return
+      end
       if not idx then
         callback(Result:new_error(Types.NOT_SELECT_BUILD_TARGET, "No target selected: cancelled"))
         return
@@ -1081,10 +1161,14 @@ function cmake.select_launch_target(regenerate, callback)
   end
   local targets, display_targets = targets_res.data.targets, targets_res.data.display_targets
 
+  local project = project_context:snapshot()
   vim.ui.select(
     display_targets,
     { prompt = "Select launch target" },
     vim.schedule_wrap(function(_, idx)
+      if not continue_in_project(project, callback) then
+        return
+      end
       if not idx then
         return
       end
@@ -1636,6 +1720,7 @@ end
 ---@param cwd_path vim.api.keyset.create_user_command.command_args
 function cmake.select_cwd(cwd_path)
   if cwd_path.args == "" then
+    local project = project_context:snapshot()
     vim.ui.input(
       {
         prompt = "The directory where the main CMakeLists.txt is located: \n",
@@ -1643,11 +1728,12 @@ function cmake.select_cwd(cwd_path)
         completion = "dir",
       },
       vim.schedule_wrap(function(input)
-        if not input then
+        if not input or not project_context:is_current(project) then
           return
         end
         --local new_path = Path:new(input)
         --if new_path:is_dir() then
+        project_context:invalidate()
         config.cwd = vim.fn.resolve(input)
         cmake.register_autocmd()
         cmake.register_autocmd_provided_by_users()
@@ -1657,6 +1743,7 @@ function cmake.select_cwd(cwd_path)
       end)
     )
   elseif cwd_path.args then
+    project_context:invalidate()
     config.cwd = vim.fn.resolve(cwd_path.args)
     cmake.register_autocmd()
     cmake.register_autocmd_provided_by_users()
@@ -1668,6 +1755,7 @@ end
 ---@param cwd_path vim.api.keyset.create_user_command.command_args|{ args: string }
 function cmake.select_build_dir(cwd_path)
   if cwd_path.args == "" then
+    local project = project_context:snapshot()
     vim.ui.input(
       {
         prompt = "The directory where the build files should locate: \n",
@@ -1675,17 +1763,19 @@ function cmake.select_build_dir(cwd_path)
         completion = "dir",
       },
       vim.schedule_wrap(function(input)
-        if not input then
+        if not input or not project_context:is_current(project) then
           return
         end
         --local new_path = Path:new(input)
         --if new_path:is_dir() then
+        project_context:invalidate()
         config:update_build_dir(vim.fn.resolve(input), vim.fn.resolve(input))
         --	end
         cmake.generate({ bang = false, fargs = {} }, nil)
       end)
     )
   elseif cwd_path.args then
+    project_context:invalidate()
     config:update_build_dir(vim.fn.resolve(cwd_path.args), vim.fn.resolve(cwd_path.args))
     cmake.generate({ bang = false, fargs = {} }, nil)
   end

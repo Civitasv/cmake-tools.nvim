@@ -1,4 +1,4 @@
--- Shared runner/executor dispatch; backend lifecycle behavior is unchanged.
+-- Shared runner/executor dispatch; terminal completion is delivered once.
 local Result = require("cmake-tools.result")
 local Types = require("cmake-tools.types")
 
@@ -56,6 +56,8 @@ function M.dispatch(spec, get_backend, save_buffers, callback)
     scratch.append(table.concat(message, " "))
   end
 
+  local completed = false
+  local on_output = notify_update_line(ntfy)
   get_backend(spec.backend.name).run(
     spec.cmd,
     spec.env_script,
@@ -64,7 +66,19 @@ function M.dispatch(spec, get_backend, save_buffers, callback)
     spec.cwd,
     spec.backend.opts,
     function(code)
+      if completed then
+        return
+      end
+      completed = true
       ntfy:stopSpinner()
+      if type(code) ~= "number" then
+        local message = "Process completed without a valid exit code"
+        ntfy:notify(message, "error", { icon = "", timeout = 3000 })
+        if type(callback) == "function" then
+          callback(Result:new_error(Types.CMAKE_RUN_FAILED, message))
+        end
+        return
+      end
       local msg = "Exited with code " .. code
       local icon = ""
       local level = nil
@@ -96,7 +110,11 @@ function M.dispatch(spec, get_backend, save_buffers, callback)
         )
       end
     end,
-    notify_update_line(ntfy)
+    function(out, err)
+      if not completed then
+        on_output(out, err)
+      end
+    end
   )
 end
 
