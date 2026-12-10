@@ -8,14 +8,14 @@ means more evidence is needed before the refactor gate can open.
 | --- | --- | --- |
 | setup and command registration | public_api_spec.lua | setup variants, lazy loading, command bang/nargs |
 | configure, build, automatic configure | cmake_workflow_spec.lua | preset workflow, failed/cancelled configure |
-| run and launch target | cmake_workflow_spec.lua | interactive selection, quick run, explicit args, errors |
+| run and launch target | cmake_workflow_spec.lua | errors, cancellation and runner argument execution |
 | clean and install | cmake_workflow_spec.lua | clean before configure, wrappers, multi-config install |
 | File API, source and target model | cmake_workflow_spec.lua | malformed/stale reply, multiple configs, absolute artifacts |
-| compilation database copy | cmake_workflow_spec.lua | symlink, none, native LSP refresh |
+| compilation database copy | cmake_workflow_spec.lua | symlink, none, native LSP refresh (clangd/ccls config checked in workflow test) |
 | configure/build/test presets | config_preset_build_dir_spec.lua, core_contract_spec.lua | include graphs, conditions, inheritance, workflow, environment, version semantics |
 | kits and variants | core_contract_spec.lua | YAML/custom combinations, cross compilation, quoting |
 | environment inheritance | core_contract_spec.lua | shell scripts and backend parity |
-| CTest discovery and labels | cmake_workflow_spec.lua, core_contract_spec.lua | command picker, label/name execution, preset, failure |
+| CTest discovery and labels | cmake_workflow_spec.lua, core_contract_spec.lua | name execution, preset, failure |
 | Session | core_contract_spec.lua | real save/load, migration, project switch, collision and corruption |
 | Result and wrapper arguments | core_contract_spec.lua | all error paths and exactly-once callbacks |
 | Quickfix executor/runner | cmake_workflow_spec.lua | stop, failure diagnostics, output encoding |
@@ -25,12 +25,12 @@ means more evidence is needed before the refactor gate can open.
 | Vimux | public_api_spec.lua (interface only) | actual tmux, task lifecycle |
 | Settings window | settings_window_spec.lua | target/base options, cancellation, invalid input |
 | Notifications | utils_run_spec.lua | execute failure, output and scratch logs |
-| DAP | public_api_spec.lua (API presence) | actual config, launch args, late load, failure |
-| Telescope / pickers | Gap | picker contracts, cancellation, target selection |
+| DAP | cmake_workflow_spec.lua (fake DAP boundary) | real debugger, failure, additional adapters |
+| Telescope / pickers | cmake_workflow_spec.lua (fake Telescope boundary and real targets) | real picker, cancellation |
 | Autocommands / lifecycle | Gap | regenerate-on-save, CWD changes, project isolation |
-| Virtual text / source hints | Gap | target hints, large-project performance |
-| QuickStart | Gap | C/C++ executable/library template generation |
-| current-file commands | public_api_spec.lua (API presence) | source mapping, build/run/debug |
+| Virtual text / source hints | editor_contract_spec.lua | autocommand behavior, large-project performance |
+| QuickStart | editor_contract_spec.lua (C executable) | C++ and library templates, cancellation, existing project |
+| current-file commands | cmake_workflow_spec.lua (real source mapping, fake workflow dispatch) | debug, multiple targets, no target |
 | platform and Neovim compatibility | Linux CI lanes | Windows, macOS, minimum supported version, nightly |
 
 ## Known failures (not compatibility requirements)
