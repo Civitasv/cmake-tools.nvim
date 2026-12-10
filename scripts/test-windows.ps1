@@ -44,7 +44,14 @@ foreach ($file in $Files) {
             $failed = $true
         }
         $code = $process.ExitCode
-        $output = $stdout.GetAwaiter().GetResult() + "`n" + $stderr.GetAwaiter().GetResult()
+        $drained = [System.Threading.Tasks.Task]::WaitAll([System.Threading.Tasks.Task[]]@($stdout,$stderr), 10000)
+        if (-not $drained) {
+            Write-Host "Output streams did not close: $file"
+            $failed = $true
+        }
+        $output = ""
+        if ($stdout.IsCompletedSuccessfully) { $output += $stdout.Result }
+        if ($stderr.IsCompletedSuccessfully) { $output += "`n" + $stderr.Result }
         Write-Host $output
         $process.Dispose()
         $plain = $output -replace '\x1b\[[0-9;]*m', ''

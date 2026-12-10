@@ -62,3 +62,11 @@ terminal suite, which requires its own native Windows backend equivalent.
 Path assertions compare normalized paths; this does not relax artifact or
 content assertions. LSP legacy integration runs on 0.11.5; native refresh
 without the legacy command is independently reproduced on stable.
+
+Windows normal tests are sharded by sorted file paths and each suite has a
+90-second bounded process timeout and a separate output drain deadline. The
+POSIX native terminal suite is replaced on Windows by a native cmd.exe suite.
+Nightly runs the complete POSIX suite. The documented minimum 0.7.2 runs an
+initialization test plus a narrowly verified database-copy Red; this is not
+proof of complete 0.7 compatibility. Real GDB breakpoint/continue and real
+LSP client integration have their own jobs.

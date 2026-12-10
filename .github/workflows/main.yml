@@ -96,9 +96,13 @@ jobs:
           ./scripts/test tests/integration/optional_plugins.lua
 
   windows:
-    name: Windows native regression suite
+    name: Windows native regression suite (shard ${{ matrix.shard }})
     runs-on: windows-latest
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - name: Install Neovim on Windows
@@ -119,9 +123,11 @@ jobs:
       - name: Run native Windows regression suites
         shell: pwsh
         run: |
-          $files = @(Get-ChildItem tests -Recurse -Filter "*_spec.lua" | Where-Object Name -ne "native_terminal_spec.lua" | ForEach-Object FullName)
-          $files += "tests/integration/windows_workflow.lua"
-          $files += "tests/integration/windows_terminal.lua"
+          $all = @(Get-ChildItem tests -Recurse -Filter "*_spec.lua" | Where-Object Name -ne "native_terminal_spec.lua" | Sort-Object FullName | ForEach-Object FullName)
+          $all += "tests/integration/windows_workflow.lua"
+          $all += "tests/integration/windows_terminal.lua"
+          $files = @(for ($i=0; $i -lt $all.Count; $i++) { if ($i % 4 -eq ${{ matrix.shard }}) { $all[$i] } })
+          if ($files.Count -eq 0) { throw "Empty Windows shard" }
           ./scripts/test-windows.ps1 -Files $files
 
   lsp-legacy:

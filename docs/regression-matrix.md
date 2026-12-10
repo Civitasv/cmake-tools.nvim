@@ -6,38 +6,40 @@ All seven jobs passed: 69 regular tests in 16 suites on each of three
 Linux/macOS lanes, six real optional-plugin tests, one Windows workflow
 test, six specifically verified baseline Reds, and formatting.
 This is broad functional coverage, **not** exhaustive regression coverage.
+
+Additional evidence: [run 48541912242](https://github.com/Civitasv/cmake-tools.nvim/actions/runs/48541912242) at `07aa5922` confirmed 84 regular tests in 20 suites on Linux 0.11.5/stable/nightly and macOS stable, real backend cancellation, actual GDB breakpoint/continue, legacy LSP restart and 17 specific baseline Reds. The documented 0.7.2 initialization passes but database copy fails on missing `vim.fs`; this is recorded as a version-specific Red. Windows full-suite execution is still being verified; the previous native smoke remains the verified Windows baseline. Formatting fixes and Windows sharding are subsequent changes.
 The last column is a list of remaining obligations, not an implicit waiver.
 
 | Current feature / contract | Executable evidence (passing unless marked Red) | Remaining obligation |
 | --- | --- | --- |
 | Setup, commands, public API and getters | public_api_spec, lifecycle_contract_spec, workflow_regression_spec | actual lazy manager, every getter edge case |
-| Configure, build, automatic configure | cmake_workflow_spec, preset_workflow_spec, workflow_regression_spec | cancellation during configure, clean before configure |
-| Quick Build / Run, target selection | cmake_workflow_spec, workflow_regression_spec | picker success without explicit argument, multiple targets |
+| Configure, build, automatic configure | cmake_workflow_spec, preset_workflow_spec, workflow_regression_spec | process_lifecycle_spec (active executor rejection and stop); no-op clean Red; actual configure cancellation timing remains |
+| Quick Build / Run, target selection | cmake_workflow_spec, workflow_regression_spec | workflow_regression_spec (quick build picker success, ambiguous source target); quick run picker success remains |
 | Run, launch args, working directory, wrapper | cmake_workflow_spec, workflow_regression_spec | automatic configure-run Red, selected target process cancellation |
-| Clean, Install, bang commands, cache editor | cmake_workflow_spec, workflow_regression_spec, windows_workflow | install wrapper, multi-config install |
-| File API, source and target model | cmake_workflow_spec, configuration_contract_spec, workflow_regression_spec | malformed/stale replies, target path Red, config selection Red |
-| Compilation database copy/link/none | cmake_workflow_spec, process_regression_spec, workflow_regression_spec, windows_workflow | link replacement, Windows symlink, native LSP refresh |
-| Presets: configure/build/test, include, inheritance, BOM, env, conditions | config_preset_build_dir_spec, core_contract_spec, preset_workflow_spec, configuration_contract_spec | remaining condition operators and version semantics; anyOf Red |
-| Kits, variants, YAML/JSON, directory macros | core_contract_spec, configuration_contract_spec, lifecycle_contract_spec | actual cross compiler and shell env script |
-| Environment and wrapper contracts | core_contract_spec, process_regression_spec, workflow_regression_spec | shell scripts and backend parity |
-| CTest discovery, labels, selected name, all, preset, failure | cmake_workflow_spec, preset_workflow_spec, workflow_regression_spec, windows_workflow | extra CLI args, failure/cancelled discovery, Windows execution |
-| Session and migration | core_contract_spec, lifecycle_contract_spec, session_migration_spec | collision, corruption, restore Red |
-| Result and callback errors | core_contract_spec, workflow_regression_spec, process_regression_spec | exactly-once for all exits, reentrancy, cancellation |
-| Quickfix executor and runner | cmake_workflow_spec, process_regression_spec, windows_workflow | stop, compiler diagnostics, output encoding |
-| Toggleterm | toggleterm_spec, integration/optional_plugins (real jobs) | stop, stream, real window/tab behavior |
-| Native Terminal | adapter_contract_spec, native_terminal_spec (real shell jobs) | stop, windows/tabs, aliases, Windows shells |
-| Overseer | adapter_contract_spec, integration/optional_plugins (real tasks) | cancellation and shell environment |
-| Vimux | adapter_contract_spec, integration/optional_plugins (real tmux) | stop and output/exit semantics |
+| Clean, Install, bang commands, cache editor | cmake_workflow_spec, workflow_regression_spec, windows_workflow | install wrapper now verified; multi-config install remains |
+| File API, source and target model | cmake_workflow_spec, configuration_contract_spec, workflow_regression_spec | file_api_boundaries_spec; malformed/stale replies Red, target path Red, config selection Red |
+| Compilation database copy/link/none | cmake_workflow_spec, process_regression_spec, workflow_regression_spec, windows_workflow | link replacement Red; legacy LSP client verified; native LSP Red; Windows symlink verification pending |
+| Presets: configure/build/test, include, inheritance, BOM, env, conditions | config_preset_build_dir_spec, core_contract_spec, preset_workflow_spec, configuration_contract_spec | preset_semantics_spec (conditions, multiple inheritance, env cycles); regex and anyOf Red; CMake version semantics remain |
+| Kits, variants, YAML/JSON, directory macros | core_contract_spec, configuration_contract_spec, lifecycle_contract_spec | actual cross compiler; native terminal env script verified |
+| Environment and wrapper contracts | core_contract_spec, process_regression_spec, workflow_regression_spec | native terminal env setup tested; backend parity and other shells remain |
+| CTest discovery, labels, selected name, all, preset, failure | cmake_workflow_spec, preset_workflow_spec, workflow_regression_spec, windows_workflow | ctest_contract_spec (single extra arg); multiple CLI args, failure/cancelled discovery, Windows verification remain |
+| Session and migration | core_contract_spec, lifecycle_contract_spec, session_migration_spec | session override merge verified; collision, corruption, restore Red |
+| Result and callback errors | core_contract_spec, workflow_regression_spec, process_regression_spec | process_lifecycle_spec and native/optional adapter stop; remaining callback failure paths and runner/executor isolation |
+| Quickfix executor and runner | cmake_workflow_spec, process_regression_spec, windows_workflow | stop verified in process_lifecycle_spec; compiler diagnostics, encoding remain |
+| Toggleterm | toggleterm_spec, integration/optional_plugins (real jobs) | stop verified with real plugin; stream and window/tab permutations remain |
+| Native Terminal | adapter_contract_spec, native_terminal_spec (real shell jobs) | stop and env setup verified; windows/tabs, aliases, Windows shell verification remain |
+| Overseer | adapter_contract_spec, integration/optional_plugins (real tasks) | cancellation verified; shell env script support remains |
+| Vimux | adapter_contract_spec, integration/optional_plugins (real tmux) | real tmux stop verified; exit/output completion limitations remain |
 | Settings and Target Settings | settings_window_spec, lifecycle_contract_spec, workflow_regression_spec | cancellation and invalid target input |
 | Notifications and scratch | utils_run_spec, process_regression_spec, integration/optional_plugins (real notify history) | spinner updates/replacement, scratch reopen after deletion |
-| DAP / Quick Debug / Debug Current File | cmake_workflow_spec, workflow_regression_spec, integration/optional_plugins (real nvim-dap with deterministic protocol peer) | actual debugger session/breakpoints, ambiguous source targets |
-| LSP configuration | cmake_workflow_spec (clangd/ccls config) | native LSP client restart/refresh (#412/#381) |
+| DAP / Quick Debug / Debug Current File | cmake_workflow_spec, workflow_regression_spec, integration/optional_plugins (real nvim-dap with deterministic protocol peer) | integration/gdb_debug (real breakpoint and continue); ambiguous source target tested for Run; DAP variants remain |
+| LSP configuration | cmake_workflow_spec (clangd/ccls config) | integration/lsp_refresh (real attached client, legacy command); native refresh Red (#412); #381 real cross-config refresh remains |
 | Telescope / source and target pickers | cmake_workflow_spec, integration/optional_plugins (real picker) | selection actions, cancellation |
-| Autocommands / project entry and source/build directory changes | lifecycle_contract_spec, workflow_regression_spec | disable-after-enable, project switch during async jobs |
+| Autocommands / project entry and source/build directory changes | lifecycle_contract_spec, workflow_regression_spec | disable-after-enable and async project switch both independently verified Red |
 | Virtual text / source hints | editor_contract_spec | actual cursor events and large-project performance |
-| QuickStart | editor_contract_spec (C/C++, real C++ build, cancel, no overwrite) | library generation Red; C++ library-specific reproduction |
-| Current-file commands | cmake_workflow_spec, workflow_regression_spec | ambiguous/missing targets |
-| Platform and Neovim compatibility | full suite on Linux 0.11.5/stable, macOS stable; Windows smoke; pinned real plugins on Linux | full Windows suite, declared legacy versions, nightly, shell/compiler matrix |
+| QuickStart | editor_contract_spec (C/C++, real C++ build, cancel, no overwrite) | C and C++ library generation separately verified Red |
+| Current-file commands | cmake_workflow_spec, workflow_regression_spec | run ambiguity/missing/cancel verified; build/debug ambiguity remain |
+| Platform and Neovim compatibility | full suite on Linux 0.11.5/stable, macOS stable; Windows smoke; pinned real plugins on Linux | nightly full suite passed; 0.7 initialization passes/copy Red; full Windows and shell/compiler permutations remain |
 
 ## Public command inventory
 

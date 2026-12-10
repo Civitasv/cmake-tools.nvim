@@ -41,3 +41,25 @@ wrappers that could hide an unrelated crash. Record actual evidence in PRs.
 All six listed Red tests were verified with the specific failure markers in
 [CI run 48539687516](https://github.com/Civitasv/cmake-tools.nvim/actions/runs/48539687516)
 using Neovim 0.11.5. No production fix was made in this PR.
+
+## Additional independently reproduced baseline defects
+
+At `07aa5922` ([CI run 48541912242](https://github.com/Civitasv/cmake-tools.nvim/actions/runs/48541912242)), the Red lane confirmed the original six and eleven new reproductions:
+
+| Defect | Reproduction |
+| --- | --- |
+| Session paths collide | session_collision_repro.lua |
+| Corrupt session prevents initialization | session_corruption_repro.lua |
+| Malformed File API throws | file_api_corruption_repro.lua |
+| Old compile database link is not replaced | symlink_replace_repro.lua |
+| Async configure completion crosses project boundary | async_project_switch_repro.lua |
+| Disabling regeneration leaves a handler | disable_regenerate_repro.lua |
+| LSP requires removed APIs/legacy command | lsp_native_repro.lua |
+| Stale File API model selected instead of indexed reply | stale_file_api_repro.lua |
+| False regex condition not filtered | preset_regex_repro.lua |
+| No-op clean does not complete its callback | clean_unconfigured_repro.lua |
+| C++ library QuickStart fails configure | quickstart_cpp_library_repro.lua |
+
+The minimum-version probe additionally found a real `vim.fs` compatibility defect
+on Neovim 0.7.2 (copy database); `minimum_version_copy_repro.lua` verifies the
+specific failure separately. The supported-version declaration is unchanged.
