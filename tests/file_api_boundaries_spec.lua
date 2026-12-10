@@ -178,7 +178,10 @@ describe("File API boundaries", function()
       })
       reply("codemodel-v2-" .. name .. ".json", {
         configurations = {
-          { name = "Debug", targets = { { name = name, jsonFile = "target-" .. name .. ".json" } } },
+          {
+            name = "Debug",
+            targets = { { name = name, jsonFile = "target-" .. name .. ".json" } },
+          },
         },
       })
       reply("index-" .. stamp .. ".json", {

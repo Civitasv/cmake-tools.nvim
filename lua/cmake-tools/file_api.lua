@@ -6,6 +6,16 @@ local Types = require("cmake-tools.types")
 
 local M = {}
 
+--- CMake publishes new reply/index filenames on regeneration. A directory
+--- timestamp avoids scanning or decoding the whole model on each cursor move.
+function M.revision(reply_directory)
+  local stat = vim.loop.fs_stat(Path:new(reply_directory).filename)
+  if not stat then
+    return nil
+  end
+  return table.concat({ stat.mtime.sec, stat.mtime.nsec, stat.ctime.sec, stat.ctime.nsec }, ":")
+end
+
 function M.generate_query_files(directory)
   local query_directory = Path:new(directory)
   if not query_directory:mkdir({ parents = true }) then

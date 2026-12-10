@@ -1,12 +1,6 @@
-local has_toggleterm = pcall(require, "toggleterm")
 local osys = require("cmake-tools.osys")
 local log = require("cmake-tools.log")
 local utils = require("cmake-tools.utils")
-
-local _terminal
-if has_toggleterm then
-  _terminal = require("toggleterm.terminal")
-end
 
 ---@class _toggleterm : executor, runner
 local _toggleterm = {
@@ -24,6 +18,7 @@ function _toggleterm.close(opts)
 end
 
 function _toggleterm.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output)
+  local _terminal = require("toggleterm.terminal")
   local full_cmd = ""
 
   -- Launch form executable's build directory by default
@@ -124,7 +119,7 @@ end
 ---Check if the executor is installed and can be used
 ---@return string|boolean
 function _toggleterm.is_installed()
-  if not has_toggleterm then
+  if not pcall(require, "toggleterm") or not pcall(require, "toggleterm.terminal") then
     return "toggleterm plugin is missing, please install it"
   end
   return true

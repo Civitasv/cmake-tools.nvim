@@ -391,12 +391,14 @@ function Config:launch_targets_with_sources()
 end
 
 function Config:update_targets()
+  local revision = FileAPI.revision(self.reply_directory)
   self._virtual_targets =
     TargetModel.list(self, { has_all = false, only_executable = false, query_sources = true })
   self._virtual_targets_context = {
     cwd = self.cwd,
     reply_directory = self.reply_directory.filename,
     build_type = self.build_type,
+    revision = revision,
   }
 end
 
@@ -410,6 +412,7 @@ function Config:build_targets_with_sources()
     or context.cwd ~= self.cwd
     or context.reply_directory ~= self.reply_directory.filename
     or context.build_type ~= self.build_type
+    or context.revision ~= FileAPI.revision(self.reply_directory)
   then
     self:update_targets()
   end

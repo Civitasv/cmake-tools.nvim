@@ -265,3 +265,21 @@ terminals as a hypothesis for the historical ConPTY failure; the old
 Windows real integration assertion remains unchanged. CMD environment
 assignment separation corrected; PowerShell and shell-alias edge cases
 remain open. This is not a verified Windows fix until its lane passes.
+
+## Performance boundary
+
+At 4851f7bc, the two new native POSIX terminal contracts passed in
+48579852428 nightly job 149270580587. Windows shard 3 (149270580981)
+reported "Can't send data to closed stream" after prompt readiness,
+so readiness alone is not a fix.
+
+Red c2e99204 / 48580176248 Linux 0.11.5 job 149271764492 confirmed
+stale source maps after an external index publication and three eager
+optional plugin imports. Keep the existing source cache, add a cheap
+reply-directory mtime/ctime signature, and lazy-load Overseer/Toggleterm
+at use/availability checks (including plugins loaded after initial import).
+This relies on CMake publishing new filenames and filesystem timestamp
+precision; manually editing a reply in place is not covered. Add a real
+200-target CMake model benchmark recording cold/warm query time and
+asserting no additional target reads across 100 warm queries. Timing
+is evidence, not a machine-dependent threshold. Benchmark CI pending.
