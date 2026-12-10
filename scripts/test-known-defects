@@ -29,3 +29,4 @@ verify_red tests/known_failures/session_restore_repro.lua "RED: session director
 verify_red tests/known_failures/multi_config_repro.lua "RED: preset configuration"
 verify_red tests/known_failures/preset_any_of_repro.lua "RED: anyOf all false"
 verify_red tests/known_failures/quickstart_library_repro.lua "RED: generated library configuration"
+verify_red tests/known_failures/run_unconfigured_repro.lua "RED: selected target not built after configure"

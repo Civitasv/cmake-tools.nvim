@@ -55,4 +55,59 @@ describe("QuickStart executable templates", function()
     assert.is_truthy(content:find('set(PROJECT_NAME "fixture")', 1, true))
     assert.is_truthy(content:find("main.c", 1, true))
   end)
+
+  it("generates a C++ executable project that configures and builds", function()
+    require("cmake-tools").setup({ cmake_regenerate_on_save = false })
+    vim.ui.input = function(_, choose)
+      choose("fixture")
+    end
+    vim.ui.select = function(items, opts, choose)
+      local wanted = opts.prompt == "Select project type" and "executable" or "Cpp"
+      for index, item in ipairs(items) do
+        if item == wanted then
+          return choose(item, index)
+        end
+      end
+      error("QuickStart choice missing: " .. wanted)
+    end
+    require("cmake-tools.quickstart").quick_start({})
+    assert.is_true(vim.wait(5000, function()
+      return vim.fn.filereadable(dir .. "/main.cpp") == 1
+    end, 20))
+    local output = vim.fn.system({ "cmake", "-S", dir, "-B", dir .. "/build", "-G", "Ninja" })
+    assert.equals(0, vim.v.shell_error, output)
+    output = vim.fn.system({ "cmake", "--build", dir .. "/build" })
+    assert.equals(0, vim.v.shell_error, output)
+    assert.equals(1, vim.fn.filereadable(dir .. "/build/fixture"))
+  end)
+
+  it("does not overwrite an existing CMake project", function()
+    local existing = { "cmake_minimum_required(VERSION 3.15)" }
+    vim.fn.writefile(existing, dir .. "/CMakeLists.txt")
+    require("cmake-tools").setup({ cmake_regenerate_on_save = false })
+    vim.ui.input = function()
+      error("QuickStart must not prompt for an existing project")
+    end
+    require("cmake-tools.quickstart").quick_start({})
+    assert.same(existing, vim.fn.readfile(dir .. "/CMakeLists.txt"))
+  end)
+
+  it("does not create files when the project type picker is cancelled", function()
+    require("cmake-tools").setup({ cmake_regenerate_on_save = false })
+    local finished = false
+    vim.ui.input = function(_, choose)
+      choose("fixture")
+    end
+    vim.ui.select = function(_, _, choose)
+      choose(nil, nil)
+      vim.schedule(function()
+        finished = true
+      end)
+    end
+    require("cmake-tools.quickstart").quick_start({})
+    assert.is_true(vim.wait(5000, function()
+      return finished
+    end, 20))
+    assert.same({}, vim.fn.readdir(dir))
+  end)
 end)

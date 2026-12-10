@@ -20,9 +20,11 @@ make deps/plenary.nvim
 ./scripts/test tests/known_failures/multi_config_repro.lua
 ```
 
-Two additional executable Reds are tracked: `preset_any_of_repro.lua` (all
+Additional executable Reds are tracked: `preset_any_of_repro.lua` (all
 conditions false must disable the preset), and `quickstart_library_repro.lua`
-(the generated C library must configure using real CMake).
+(the generated C library must configure using real CMake), and
+`run_unconfigured_repro.lua` (a selected launch target must actually build and
+run after automatic configure, not just return configure success).
 
 `./scripts/test-known-defects` checks each failure's explicit marker and
 requires one failed assertion, zero unexpected errors, and zero passes. A

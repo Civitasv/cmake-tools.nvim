@@ -275,4 +275,59 @@ describe("CMake workflow regressions", function()
     cmake.open_cache()
     assert.equals(dir .. "/cache/CMakeCache.txt", vim.api.nvim_buf_get_name(0))
   end)
+
+  it("executes a selected CTest and reports failure when all tests are run", function()
+    configure()
+    local utils = require("cmake-tools.utils")
+    local run = utils.run
+    local wanted = "success"
+    vim.ui.select = function(items, _, choose)
+      for index, item in ipairs(items) do
+        if item == wanted then
+          return choose(item, index)
+        end
+      end
+      error("CTest choice missing: " .. wanted)
+    end
+    local ok, err = pcall(function()
+      local result = await(function(done)
+        utils.run = function(cmd, script, env, args, cwd, runner)
+          run(cmd, script, env, args, cwd, runner, done)
+        end
+        cmake.run_test({})
+      end)
+      assert.is_true(result:is_ok(), result.message)
+      wanted = "all"
+      result = await(function(done)
+        utils.run = function(cmd, script, env, args, cwd, runner)
+          run(cmd, script, env, args, cwd, runner, done)
+        end
+        cmake.run_test({})
+      end)
+      assert.is_false(result:is_ok())
+    end)
+    utils.run = run
+    assert.is_true(ok, err)
+  end)
+
+  it("dispatches quick debug and debug current file to the matching target", function()
+    configure()
+    local old = cmake.debug
+    local observed
+    cmake.debug = function(opt)
+      observed = opt
+    end
+    local ok, err = pcall(function()
+      cmake.quick_debug({ fargs = { "inspect", "two words" } })
+      assert.equals("inspect", observed.target)
+      assert.same({ "two words" }, observed.args)
+      vim.cmd("edit " .. vim.fn.fnameescape(dir .. "/inspect.c"))
+      observed = nil
+      cmake.debug_current_file({ fargs = { "source arg" } })
+      assert.equals("inspect", observed.target)
+      assert.same({ "source arg" }, observed.args)
+    end)
+    cmake.debug = old
+    assert.is_true(ok, err)
+  end)
 end)

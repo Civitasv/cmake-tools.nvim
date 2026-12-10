@@ -140,4 +140,31 @@ describe("real preset workflow", function()
     config.launch_target = "app"
     assert.is_true(config:get_launch_target():is_ok())
   end)
+
+  it("switches the associated configure preset when selecting a different build preset", function()
+    local data = {
+      version = 3,
+      configurePresets = {
+        { name = "one", generator = "Ninja", binaryDir = "${sourceDir}/one" },
+        { name = "two", generator = "Ninja", binaryDir = "${sourceDir}/two" },
+      },
+      buildPresets = {
+        { name = "build-one", configurePreset = "one" },
+        { name = "build-two", configurePreset = "two" },
+      },
+    }
+    vim.fn.writefile({ vim.json.encode(data) }, dir .. "/CMakePresets.json")
+    cmake.get_config().configure_preset = "one"
+    vim.ui.select = function(items, _, choose)
+      for index, item in ipairs(items) do
+        if item == "build-two" then
+          return choose(item, index)
+        end
+      end
+      error("missing build preset")
+    end
+    await_result(cmake.select_build_preset)
+    assert.equals("build-two", cmake.get_build_preset())
+    assert.equals("two", cmake.get_configure_preset())
+  end)
 end)

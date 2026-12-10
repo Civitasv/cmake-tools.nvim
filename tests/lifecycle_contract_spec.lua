@@ -179,4 +179,37 @@ describe("project lifecycle and user settings", function()
     end
     assert.is_true(ok, err)
   end)
+
+  it("changes the source directory through the public command and regenerates", function()
+    local called = false
+    cmake.generate = function()
+      called = true
+    end
+    cmake.select_cwd({ args = dir .. "/b" })
+    assert.equals(dir .. "/b", cmake.get_config().cwd)
+    assert.is_true(called)
+  end)
+
+  it("does not regenerate on save when configured with regeneration disabled", function()
+    local count = 0
+    cmake.generate = function()
+      count = count + 1
+    end
+    vim.cmd("edit " .. vim.fn.fnameescape(dir .. "/a/CMakeLists.txt"))
+    vim.api.nvim_buf_set_lines(0, -1, -1, false, { "# edited" })
+    vim.cmd("write")
+    assert.equals(0, count)
+  end)
+
+  it("keeps previous base settings when the popup contains invalid Lua", function()
+    local config = cmake.get_config()
+    local original = vim.deepcopy(config.base_settings)
+    cmake.settings()
+    local window = require("cmake-tools.window")
+    vim.api.nvim_buf_set_lines(window.bufh, 0, -1, false, { "not valid lua @" })
+    vim.cmd("write")
+    assert.same(original, config.base_settings)
+    window.close_menu()
+    assert.same(original, config.base_settings)
+  end)
 end)
