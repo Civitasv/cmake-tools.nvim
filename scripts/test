@@ -7,6 +7,10 @@ trap 'rm -rf "$sandbox"' EXIT
 run_file() {
   local file="$1" suite
   suite=$(mktemp -d "$sandbox/suite.XXXXXX")
+  case "$file" in
+    /*) ;;
+    *) file="$PWD/$file" ;;
+  esac
   mkdir -p "$suite"/{home,data,cache,state,config,tmp}
   if ! HOME="$suite/home" \
     XDG_DATA_HOME="$suite/data" \
@@ -14,8 +18,9 @@ run_file() {
     XDG_STATE_HOME="$suite/state" \
     XDG_CONFIG_HOME="$suite/config" \
     TMPDIR="$suite/tmp" \
+    CMAKE_TOOLS_TEST_FILE="$file" \
     nvim --headless --noplugin -i NONE -u tests/minimal_init.vim \
-      -c "PlenaryBustedFile $file" 2>&1 | tee "$suite/test.log"; then
+      -c 'lua require("plenary.busted").run(vim.env.CMAKE_TOOLS_TEST_FILE)' 2>&1 | tee "$suite/test.log"; then
     return 1
   fi
   sed 's/\x1b\[[0-9;]*m//g' "$suite/test.log" > "$suite/plain.log"
