@@ -24,6 +24,11 @@ verify_red() {
   echo "Confirmed baseline Red: $file"
 }
 
+if [[ ${1:-} == minimum_version ]]; then
+  verify_red tests/known_failures/minimum_version_copy_repro.lua "RED: minimum Neovim copy uses unavailable vim.fs"
+  exit 0
+fi
+
 if [[ ${1:-} == lsp_native ]]; then
   verify_red tests/known_failures/lsp_native_repro.lua "RED: native LSP restart without legacy command"
   exit 0

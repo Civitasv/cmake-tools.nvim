@@ -29,7 +29,16 @@ describe("Windows native terminal shell", function()
     local function done(value)
       code = value
     end
-    terminal.run("cmake", "", {}, { "-E", "touch", "two words.txt" }, dir, opts, done, function() end)
+    terminal.run(
+      "cmake",
+      "",
+      {},
+      { "-E", "touch", "two words.txt" },
+      dir,
+      opts,
+      done,
+      function() end
+    )
     assert.is_true(vim.wait(10000, function()
       return code ~= nil
     end, 20))

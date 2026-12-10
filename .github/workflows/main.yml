@@ -171,10 +171,9 @@ jobs:
       - run: ./scripts/test tests/integration/gdb_debug.lua
 
   minimum-version:
-    name: Documented Neovim 0.7 compatibility probe (informational)
+    name: Documented Neovim 0.7 initialization and compatibility Red
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - uses: rhysd/action-setup-vim@v1
@@ -183,3 +182,4 @@ jobs:
           neovim: true
       - run: make deps/plenary.nvim
       - run: ./scripts/test tests/integration/minimum_version.lua
+      - run: ./scripts/test-known-defects minimum_version

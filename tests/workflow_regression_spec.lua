@@ -362,9 +362,13 @@ describe("CMake workflow regressions", function()
         choose(nil, nil)
       end
       cmake.run_current_file({ fargs = {} })
-      vim.wait(100, function()
-        return observed ~= nil
-      end, 10)
+      local drained = false
+      vim.schedule(function()
+        drained = true
+      end)
+      assert.is_true(vim.wait(5000, function()
+        return drained
+      end, 20))
       assert.is_nil(observed)
       vim.cmd("edit " .. vim.fn.fnameescape(dir .. "/unrelated.c"))
       cmake.run_current_file({ fargs = {} })
