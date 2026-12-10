@@ -163,7 +163,10 @@ describe("configuration and preset contracts", function()
     assert.same({ "local" }, kits.get(global, dir))
     local opts = kits.build_env_and_args("local", false, dir, global)
     table.sort(opts.args)
-    assert.same({ "-DCMAKE_TOOLCHAIN_FILE:FILEPATH=toolchain.cmake", "-DFEATURE:BOOL=TRUE", "-GNinja" }, opts.args)
+    assert.same(
+      { "-DCMAKE_TOOLCHAIN_FILE:FILEPATH=toolchain.cmake", "-DFEATURE:BOOL=TRUE", "-GNinja" },
+      opts.args
+    )
     assert.equals("setup", opts.env_script)
     assert.same({ "MODE=dev" }, opts.env)
   end)
@@ -204,7 +207,10 @@ describe("configuration and preset contracts", function()
     config:update_build_dir(dir)
     local path = dir .. "/app"
     local info = { artifacts = { { path = "app" } } }
-    assert.equals(Types.SELECTED_LAUNCH_TARGET_NOT_BUILT, config:get_launch_target_from_info(info).code)
+    assert.equals(
+      Types.SELECTED_LAUNCH_TARGET_NOT_BUILT,
+      config:get_launch_target_from_info(info).code
+    )
     vim.fn.writefile({ "fixture" }, path)
     assert.equals(path, config:get_launch_target_from_info(info).data)
     info.artifacts[1].path = path

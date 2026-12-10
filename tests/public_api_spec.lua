@@ -127,4 +127,3 @@ describe("public CMake integration surface", function()
     end
   end)
 end)
-

@@ -63,33 +63,47 @@ describe("process and filesystem regressions", function()
     assert.equals(1, count)
     assert.is_truthy(result.message:find("exited with code", 1, true))
     local qf = vim.fn.getqflist()
-    assert.is_true(vim.tbl_contains(vim.tbl_map(function(item)
-      return item.text
-    end, qf), "Exited with code 1"))
+    assert.is_true(vim.tbl_contains(
+      vim.tbl_map(function(item)
+        return item.text
+      end, qf),
+      "Exited with code 1"
+    ))
     assert.is_false(require("cmake-tools.quickfix").has_active_job(opts.opts))
     utils.close_executor(opts)
   end)
 
-  it("passes runner environment, working directory and individual arguments to a real process", function()
-    local utils = require("cmake-tools.utils")
-    local script = dir .. "/inspect.cmake"
-    vim.fn.writefile({
-      'file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/observed.txt" "$ENV{MODE}|${CMAKE_ARGV3}|${CMAKE_ARGV4}")',
-    }, script)
-    local result
-    local opts = {
-      name = "quickfix",
-      opts = { show = "only_on_error", position = "belowright", size = 10, encoding = "utf-8" },
-    }
-    utils.run("cmake", "", { MODE = "dev" }, { "-P", script, "two words", "second" }, dir, opts, function(value)
-      result = value
-    end)
-    assert.is_true(vim.wait(10000, function()
-      return result ~= nil
-    end, 20))
-    assert.is_true(result:is_ok(), result.message)
-    assert.same({ "dev|two words|second" }, vim.fn.readfile(dir .. "/observed.txt"))
-  end)
+  it(
+    "passes runner environment, working directory and individual arguments to a real process",
+    function()
+      local utils = require("cmake-tools.utils")
+      local script = dir .. "/inspect.cmake"
+      vim.fn.writefile({
+        'file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/observed.txt" "$ENV{MODE}|${CMAKE_ARGV3}|${CMAKE_ARGV4}")',
+      }, script)
+      local result
+      local opts = {
+        name = "quickfix",
+        opts = { show = "only_on_error", position = "belowright", size = 10, encoding = "utf-8" },
+      }
+      utils.run(
+        "cmake",
+        "",
+        { MODE = "dev" },
+        { "-P", script, "two words", "second" },
+        dir,
+        opts,
+        function(value)
+          result = value
+        end
+      )
+      assert.is_true(vim.wait(10000, function()
+        return result ~= nil
+      end, 20))
+      assert.is_true(result:is_ok(), result.message)
+      assert.same({ "dev|two words|second" }, vim.fn.readfile(dir .. "/observed.txt"))
+    end
+  )
 
   it("creates a single scratch buffer and appends execution log lines", function()
     local scratch = require("cmake-tools.scratch")

@@ -10,7 +10,10 @@ describe("project lifecycle and user settings", function()
     vim.fn.mkdir(dir .. "/a", "p")
     vim.fn.mkdir(dir .. "/b", "p")
     for _, name in ipairs({ "a", "b" }) do
-      vim.fn.writefile({ "cmake_minimum_required(VERSION 3.15)" }, dir .. "/" .. name .. "/CMakeLists.txt")
+      vim.fn.writefile(
+        { "cmake_minimum_required(VERSION 3.15)" },
+        dir .. "/" .. name .. "/CMakeLists.txt"
+      )
     end
     vim.cmd("cd " .. vim.fn.fnameescape(dir .. "/a"))
     cmake = require("cmake-tools")
