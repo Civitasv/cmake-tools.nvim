@@ -1,3 +1,8 @@
+          )
+            role .. "." .. name .. "." .. method
+            type(registry[name][method]),
+            "function",
+          assert.equals(
 describe("public CMake integration surface", function()
   it("exports the documented workflow and query entry points", function()
     local cmake = require("cmake-tools")
@@ -64,7 +69,6 @@ describe("public CMake integration surface", function()
       local registry = require("cmake-tools." .. role)
       for _, name in ipairs({ "terminal", "quickfix", "toggleterm", "overseer", "vimux" }) do
         for _, method in ipairs({ "run", "stop", "show", "close", "has_active_job", "is_installed" }) do
-          assert.equals("function", type(registry[name][method]), role .. "." .. name .. "." .. method)
         end
       end
     end

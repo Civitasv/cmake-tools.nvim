@@ -1,3 +1,26 @@
+    )
+      "CTest discovery timed out"
+      end, 20),
+        return tests ~= nil
+      vim.wait(30000, function()
+    assert.is_true(
+    )
+      end
+        tests = value
+      function(value)
+      nil,
+      config:build_directory_path(),
+    require("cmake-tools.test.ctest").list_all_tests(
+      )
+        dir .. "/" .. name
+        vim.fn.readfile(root .. "/tests/fixtures/basic/" .. name),
+      vim.fn.writefile(
+    )
+      "CMake callback timed out"
+      end, 20),
+        return result ~= nil
+      vim.wait(30000, function()
+    assert.is_true(
 describe("real CMake project workflow", function()
   local root = vim.fn.getcwd()
   local dir
@@ -8,9 +31,6 @@ describe("real CMake project workflow", function()
     start(function(value)
       result = value
     end)
-    assert.is_true(vim.wait(30000, function()
-      return result ~= nil
-    end, 20), "CMake callback timed out")
     assert.is_true(result:is_ok(), result.message)
     return result
   end
@@ -22,7 +42,6 @@ describe("real CMake project workflow", function()
     dir = vim.fn.tempname() .. " project"
     vim.fn.mkdir(dir, "p")
     for _, name in ipairs({ "CMakeLists.txt", "main.c" }) do
-      vim.fn.writefile(vim.fn.readfile(root .. "/tests/fixtures/basic/" .. name), dir .. "/" .. name)
     end
     vim.cmd("cd " .. vim.fn.fnameescape(dir))
     cmake = require("cmake-tools")
@@ -63,12 +82,6 @@ describe("real CMake project workflow", function()
       cmake.run({ target = "app" }, done)
     end)
     local tests
-    require("cmake-tools.test.ctest").list_all_tests(config:build_directory_path(), nil, function(value)
-      tests = value
-    end)
-    assert.is_true(vim.wait(30000, function()
-      return tests ~= nil
-    end, 20), "CTest discovery timed out")
     assert.equals("app_runs", tests[1].name)
     table.sort(tests[1].labels)
     assert.same({ "smoke", "unit" }, tests[1].labels)
