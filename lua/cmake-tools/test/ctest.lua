@@ -86,7 +86,11 @@ function ctest.run(ctest_command, env, config, opt)
     vim.list_extend(args, { "-R", opt.test_name })
   end
 
-  if opt.args then
+  if opt.fargs and #opt.fargs > 0 then
+    vim.list_extend(args, opt.fargs)
+  elseif type(opt.args) == "table" then
+    vim.list_extend(args, opt.args)
+  elseif opt.args then
     table.insert(args, opt.args)
   end
 

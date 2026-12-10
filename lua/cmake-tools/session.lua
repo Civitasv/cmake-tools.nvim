@@ -86,11 +86,19 @@ end
 
 ---@param cwd string neovim working directory
 ---@return string
-local function get_current_path(cwd)
+local function get_legacy_path(cwd)
   local clean_path = cwd:gsub("/", "")
   clean_path = clean_path:gsub("\\", "")
   clean_path = clean_path:gsub(":", "")
   return session_dir .. clean_path .. ".lua"
+end
+
+local function get_current_path(cwd)
+  local key = normalize(cwd)
+  if osys.iswin32 then
+    key = key:lower()
+  end
+  return session_dir .. vim.fn.sha256(key) .. ".lua"
 end
 
 local function init_cache()
@@ -124,9 +132,17 @@ function session.load(cwd)
 
   local path = get_current_path(cwd)
 
+  if not utils.file_exists(path) then
+    path = get_legacy_path(cwd)
+  end
   if utils.file_exists(path) then
-    local config = dofile(path)
-    return config or {}
+    local ok, config = pcall(dofile, path)
+    if ok and type(config) == "table" then
+      return config
+    end
+    if not ok then
+      log.warn("Ignoring invalid session: " .. path)
+    end
   end
 
   return {}
@@ -140,6 +156,7 @@ function session.update(config, old_config)
     return config
   end
 
+  old_config = vim.deepcopy(old_config)
   local mt = getmetatable(config)
   local build_directory = old_config.build_directory
   local old_build_dir = old_config.base_settings and old_config.base_settings.build_dir
@@ -148,7 +165,7 @@ function session.update(config, old_config)
   config = vim.tbl_deep_extend("force", config, old_config)
   setmetatable(config, mt)
 
-  if build_directory and old_build_dir then
+  if build_directory then
     config:update_build_dir(build_directory, old_build_dir)
   end
 

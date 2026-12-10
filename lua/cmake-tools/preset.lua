@@ -56,7 +56,7 @@ end
 local function resolveConditions(self)
   local function evalCondition(preset)
     local function eval(cond)
-      if not type(cond) == "table" then
+      if type(cond) ~= "table" then
         error("condition field has to be a JSON object")
       end
 
@@ -97,7 +97,7 @@ local function resolveConditions(self)
       end
 
       if ctype == "const" then
-        if not type(cond.value) == "bool" then
+        if type(cond.value) ~= "boolean" then
           error("condition type 'const' requires a boolean field 'value'")
         end
         return cond.value
@@ -118,7 +118,7 @@ local function resolveConditions(self)
             return true
           end
         end
-        return true
+        return false
       elseif ctype == "allOf" then
         if not vim.isarray(cond.conditions) then
           error("conditions field must be of type array")
@@ -130,13 +130,15 @@ local function resolveConditions(self)
         end
         return true
       elseif ctype == "not" then
-        if not type(cond.condition) == "table" then
+        if type(cond.condition) ~= "table" then
           error("condition field 'condition' must be of type object")
         end
         return not eval(cond.condition)
+      elseif ctype == "matches" or ctype == "notMatches" then
+        local regex = vim.regex("\\v" .. expandMacro(self, cond.regex))
+        local matches = regex:match_str(expandMacro(self, cond.string)) ~= nil
+        return (ctype == "matches" and matches) or (ctype == "notMatches" and not matches)
       else
-        -- matches and notMatches currently not supported due to lua's limited regex support
-        -- for now, lets just pass the check and let cmake handle the rest
         return true
       end
     end

@@ -103,7 +103,7 @@ end
 ---@param path string path of the file
 ---@return boolean success
 local function create_parent_directory(path)
-  local dir = vim.fs.dirname(path)
+  local dir = vim.fn.fnamemodify(path, ":h")
   local ok, err = pcall(utils.mkdir, dir)
   if not ok then
     log.error("Cannot create directory " .. dir .. ": " .. tostring(err))
@@ -137,9 +137,11 @@ function utils.softlink(src, target)
       if vim.loop.fs_readlink(target) == src then
         return
       end
-    else
-      -- target is a regular file, remove it first
-      os.remove(target)
+    end
+    local removed, err = os.remove(target)
+    if not removed then
+      log.error("Cannot replace " .. target .. ": " .. tostring(err))
+      return
     end
   end
 
