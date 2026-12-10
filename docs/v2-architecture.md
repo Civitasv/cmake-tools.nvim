@@ -249,3 +249,19 @@ empty environment for migration and keep legacy files untouched.
 This is not a parser for untrusted legacy Lua; do not import arbitrary
 legacy files. Deeper schema validation, failed rename and migration
 write-back tests remain open. No new runtime dependencies. Full CI required.
+
+## Terminal shell and lifecycle fixes
+
+At b0a41b97, Linux stable, nightly, 0.11.5, GDB, ARM and format passed
+in 48579229014; the new editor and all four session assertions passed
+in nightly job 149268287111. Native terminal new Reds at babcebee /
+48579489601, Linux 0.11.5 job 149269139797, confirmed shell metacharacter
+and space-containing environment value corruption and no completion
+after terminal destruction. Fix non-alias POSIX shell argument quoting,
+quote completion file paths, namespace completion files per editor
+process, and detect terminal disappearance in the existing polling loop.
+Use a bounded initial prompt wait for freshly created Windows CMD
+terminals as a hypothesis for the historical ConPTY failure; the old
+Windows real integration assertion remains unchanged. CMD environment
+assignment separation corrected; PowerShell and shell-alias edge cases
+remain open. This is not a verified Windows fix until its lane passes.

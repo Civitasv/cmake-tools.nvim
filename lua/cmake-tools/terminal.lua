@@ -483,7 +483,7 @@ function _terminal.get_buffers_with_prefix(prefix)
 end
 
 local get_tmp_dir = function()
-  return vim.fn.stdpath("data") .. "/cmake-tools-tmp"
+  return vim.fn.stdpath("data") .. "/cmake-tools-tmp/" .. vim.loop.os_getpid()
 end
 
 ---@param file_name string name of the file
@@ -573,7 +573,13 @@ local get_command_handling_on_exit = function()
     escape_rm = " command rm -f "
   end
 
-  return "echo " .. exit_op .. " > " .. exit_code_file_path .. and_op .. escape_rm .. lock_file_path
+  return "echo "
+    .. exit_op
+    .. " > "
+    .. vim.fn.shellescape(exit_code_file_path)
+    .. and_op
+    .. escape_rm
+    .. vim.fn.shellescape(lock_file_path)
 end
 
 ---tries to read the number stored in get_last_exit_code_file_path() file
@@ -610,14 +616,26 @@ function _terminal.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output
         cwd = cwd:gsub("\\", "/")
       end
     end
-    cwd = utils.shell_quote(cwd)
+    local literal_shell = not opts.use_shell_alias and not (osys.iswin32 and is_windows_shell())
+    local quote = literal_shell and vim.fn.shellescape or utils.shell_quote
+    cwd = quote(cwd)
+    if not opts.use_shell_alias then
+      cmd = quote(cmd)
+    end
     local envTbl = {}
-    local fmtStr = osys.iswin32 and "set %s=%s" or "%s=%s"
     for k, v in pairs(env) do
-      table.insert(envTbl, string.format(fmtStr, k, v))
+      if literal_shell then
+        assert(k:match("^[%a_][%w_]*$"), "Invalid environment variable name: " .. k)
+        table.insert(envTbl, k .. "=" .. quote(tostring(v)))
+      elseif osys.iswin32 and is_cmd() then
+        table.insert(envTbl, 'set "' .. k .. "=" .. tostring(v) .. '" &&')
+      else
+        local fmtStr = osys.iswin32 and "set %s=%s" or "%s=%s"
+        table.insert(envTbl, string.format(fmtStr, k, v))
+      end
     end
     env = table.concat(envTbl, " ")
-    args = table.concat(vim.tbl_map(utils.shell_quote, args), " ")
+    args = table.concat(vim.tbl_map(quote, args), " ")
 
     return cmd, env, args, cwd
   end
@@ -755,25 +773,43 @@ function _terminal.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output
 
   termOpts.do_not_add_newline = opts.do_not_add_newline
 
+  -- A freshly created Windows ConPTY shell may not accept input until the
+  -- initial prompt has been rendered. Bound the wait for custom prompts.
+  if osys.iswin32 and is_cmd() and not terminal_already_exists then
+    vim.wait(1500, function()
+      if not vim.api.nvim_buf_is_valid(buffer_idx) then
+        return true
+      end
+      for _, line in ipairs(vim.api.nvim_buf_get_lines(buffer_idx, 0, -1, false)) do
+        if line:match(">%s*$") then
+          return true
+        end
+      end
+      return false
+    end, 20)
+  end
+
+  vim.fn.delete(get_last_exit_code_file_path())
   create_lock_file()
 
   -- Send final cmd to terminal
   _terminal.send_data_to_terminal(buffer_idx, full_cmd, termOpts)
-
-  -- this coroutine will be used to check when command exits and runs on_exit function
-  local on_exit_coroutine
-  on_exit_coroutine = coroutine.create(function()
-    local lock_fie_path = get_lock_file_path()
-    while utils.file_exists(lock_fie_path) do
-      vim.defer_fn(function()
-        coroutine.resume(on_exit_coroutine)
-      end, 25)
-      coroutine.yield()
+  local channel = vim.api.nvim_buf_get_var(buffer_idx, "terminal_job_id")
+  local function poll()
+    if not utils.file_exists(get_lock_file_path()) then
+      _terminal.handle_exit(opts, on_exit, opts.close_on_exit)
+      return
     end
-    _terminal.handle_exit(opts, on_exit, opts.close_on_exit)
-    -- if type onexit function then on_exit()
-  end)
-  coroutine.resume(on_exit_coroutine)
+    if not vim.api.nvim_buf_is_valid(buffer_idx) or vim.fn.jobwait({ channel }, 0)[1] ~= -1 then
+      vim.fn.delete(get_lock_file_path())
+      if type(on_exit) == "function" then
+        on_exit(1)
+      end
+      return
+    end
+    vim.defer_fn(poll, 25)
+  end
+  poll()
 end
 
 function _terminal.close(opts)

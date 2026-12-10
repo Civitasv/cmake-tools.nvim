@@ -136,3 +136,7 @@ plugin lanes; format corrected. Editor repeated setup Red 48578563114
 (job 149265804994); session three Reds 48578835452 (job 149266686943)
 and unknown version rejection characterization. Green submitted; all
 existing tests remain mandatory.
+
+Terminal shell literal arguments and terminal destruction Reds verified
+in 48579489601 (Linux 0.11.5 job 149269139797). Windows prompt readiness
+is a hypothesis, not proof; keep the original Windows terminal test.
