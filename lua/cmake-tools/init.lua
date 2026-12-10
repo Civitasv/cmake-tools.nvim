@@ -1224,6 +1224,7 @@ function cmake.target_settings(opt)
 
     window.set_content(content)
     window.title = "CMake-Tools settings for " .. target
+    window.on_exit = nil
     window.on_save = function(str)
       local ok, val = convert_to_table(str)
       if ok then
