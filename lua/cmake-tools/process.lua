@@ -58,64 +58,77 @@ function M.dispatch(spec, get_backend, save_buffers, callback)
 
   local completed = false
   local on_output = notify_update_line(ntfy)
-  get_backend(spec.backend.name).run(
-    spec.cmd,
-    spec.env_script,
-    spec.env,
-    spec.args,
-    spec.cwd,
-    spec.backend.opts,
-    function(code)
-      if completed then
-        return
+  local function finish(code, startup_error)
+    if completed then
+      return
+    end
+    completed = true
+    ntfy:stopSpinner()
+    if startup_error or type(code) ~= "number" then
+      local message = startup_error and ("Process failed to start: " .. tostring(startup_error))
+        or "Process completed without a valid exit code"
+      ntfy:notify(message, "error", { icon = "", timeout = 3000 })
+      if type(callback) == "function" then
+        callback(Result:new_error(Types.CMAKE_RUN_FAILED, message))
       end
-      completed = true
-      ntfy:stopSpinner()
-      if type(code) ~= "number" then
-        local message = "Process completed without a valid exit code"
-        ntfy:notify(message, "error", { icon = "", timeout = 3000 })
-        if type(callback) == "function" then
-          callback(Result:new_error(Types.CMAKE_RUN_FAILED, message))
-        end
-        return
-      end
-      local msg = "Exited with code " .. code
-      local icon = ""
-      local level = nil
-      if code ~= 0 then
-        level = "error"
-        icon = ""
-      end
-      ntfy:notify(msg, level, { icon = icon, timeout = 3000 })
-      if type(callback) ~= "function" then
-        return
-      end
-      if code == 0 then
-        callback(Result:new(Types.SUCCESS, nil, nil))
-      elseif spec.role == "runner" then
-        callback(Result:new(Types.CMAKE_RUN_FAILED, nil, "Process exited with code " .. code))
-      else
-        callback(
-          Result:new(
-            Types.CMAKE_RUN_FAILED,
-            nil,
-            string.format(
-              "Process %s %s (cwd=%s) exited with code %d",
-              spec.cmd,
-              table.concat(spec.args, " "),
-              spec.cwd,
-              code
-            )
+      return
+    end
+    local msg = "Exited with code " .. code
+    local icon = ""
+    local level = nil
+    if code ~= 0 then
+      level = "error"
+      icon = ""
+    end
+    ntfy:notify(msg, level, { icon = icon, timeout = 3000 })
+    if type(callback) ~= "function" then
+      return
+    end
+    if code == 0 then
+      callback(Result:new(Types.SUCCESS, nil, nil))
+    elseif spec.role == "runner" then
+      callback(Result:new(Types.CMAKE_RUN_FAILED, nil, "Process exited with code " .. code))
+    else
+      callback(
+        Result:new(
+          Types.CMAKE_RUN_FAILED,
+          nil,
+          string.format(
+            "Process %s %s (cwd=%s) exited with code %d",
+            spec.cmd,
+            table.concat(spec.args, " "),
+            spec.cwd,
+            code
           )
         )
-      end
-    end,
-    function(out, err)
-      if not completed then
-        on_output(out, err)
-      end
+      )
     end
-  )
+  end
+
+  local ok, err = pcall(function()
+    get_backend(spec.backend.name).run(
+      spec.cmd,
+      spec.env_script,
+      spec.env,
+      spec.args,
+      spec.cwd,
+      spec.backend.opts,
+      finish,
+      function(out, output_error)
+        if not completed then
+          on_output(out, output_error)
+        end
+      end
+    )
+  end)
+  if not ok then
+    -- Preserve exceptions from a synchronous completion callback; they are
+    -- not startup failures and must not cause a second result.
+    if completed then
+      error(err, 0)
+    end
+    finish(nil, err)
+  end
 end
 
 return M

@@ -116,3 +116,18 @@ CMAKE_RUN_FAILED. Existing standalone configure completion still returns its
 actual process result without publishing stale data. Duplicate exit/output
 events are ignored; missing exit code is failure, not success. This is not
 yet a complete cancellation or backend-isolation implementation.
+
+## Debug / CTest continuation and startup failure
+
+At 4ca4dd0c run 48558371777 the four earlier Red contracts passed on Linux
+0.11.5, stable and nightly. The Windows terminal remains the known failing
+contract (now shard 2 because the suite inventory changed). macOS was cancelled
+by a newer commit. New tests at eca2ac09 reproduced startup exceptions and two
+CTest continuation bugs; the debug fixture was corrected in b7355b10 to
+exercise an actually unconfigured project, with format fixed. Run 48559339399
+confirmed the corrected debug failure (missing callback) on Linux stable,
+job 149197195229. The fix guards CTest discovery and delayed selection and
+debug continuations, forwards failure results instead of retrying failed
+configure, and converts synchronous backend startup exceptions to a single
+failed completion. Successful DAP/CTest submission behavior is unchanged.
+Role isolation, asynchronous spawn failures, and cancellation remain open.

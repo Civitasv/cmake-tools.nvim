@@ -1335,15 +1335,21 @@ function cmake.run_test(opt, callback)
     return
   end
 
+  local project = project_context:snapshot()
   local ct = config:get_codemodel_targets()
   if not (config:has_build_directory()) or not (ct.code == Types.SUCCESS) then
     -- configure it
     return cmake.generate({ bang = false, fargs = {} }, function(result)
+      if not continue_in_project(project, callback, result) then
+        return
+      end
       if result:is_ok() then
         if
           config:has_build_directory() and config:get_codemodel_targets().code == Types.SUCCESS
         then
           cmake.run_test(opt, callback)
+        else
+          callback(Result:new_error(Types.NOT_CONFIGURED, "No CMake codemodel after configure"))
         end
       else
         callback(result)
@@ -1361,8 +1367,12 @@ function cmake.run_test(opt, callback)
     end
   end
   local build_dir = config:build_directory_path()
+  local test_project = project_context:snapshot(true)
 
   ctest.list_all_tests(build_dir, preset_name, function(all_tests)
+    if not continue_in_project(test_project, callback) then
+      return
+    end
     if #all_tests == 0 then
       return
     end
@@ -1407,6 +1417,9 @@ function cmake.run_test(opt, callback)
     end
 
     vim.ui.select(display, { prompt = "select test to run" }, function(choice, idx)
+      if not continue_in_project(test_project, callback) then
+        return
+      end
       if not idx then
         return
       end
@@ -1949,6 +1962,8 @@ function cmake.register_dap_function()
   ---@param opt cmake.CommandOpts
   ---@param callback? fun(result: cmake.Result)
   function cmake.debug(opt, callback)
+    callback = callback or function() end
+    local project = project_context:snapshot()
     -- nvim-dap may be loaded after cmake-tools, so require it lazily
     local has_nvim_dap, dap = pcall(require, "dap")
     if not has_nvim_dap then
@@ -1977,8 +1992,15 @@ function cmake.register_dap_function()
     if can_debug_result.code == Types.CANNOT_DEBUG_LAUNCH_TARGET then
       -- Select build type to debug
       log.info("Reselect build type to ensure it contains debug information!")
-      return cmake.select_build_type(function()
-        cmake.debug(opt, callback)
+      return cmake.select_build_type(function(result)
+        if not continue_in_project(project, callback, result) then
+          return
+        end
+        if result:is_ok() then
+          cmake.debug(opt, callback)
+        else
+          callback(result)
+        end
       end)
     end
 
@@ -1999,11 +2021,17 @@ function cmake.register_dap_function()
     if opt.target then
       -- explicit target requested. use that instead of the configured one
       return cmake.build({ target = opt.target }, function(build_result)
-        if not build_result:is_ok() then
+        if not continue_in_project(project, callback, build_result) then
           return
+        end
+        if not build_result:is_ok() then
+          return callback(build_result)
         end
         local model = config:get_code_model_info()[opt.target]
         local result = config:get_launch_target_from_info(model)
+        if not result:is_ok() then
+          return callback(result)
+        end
         local dap_config = {
           name = opt.target,
           program = result.data,
@@ -2024,8 +2052,15 @@ function cmake.register_dap_function()
 
       if result_code == Types.NOT_CONFIGURED or result_code == Types.CANNOT_FIND_CODEMODEL_FILE then
         -- Configure it
-        return cmake.generate({ bang = false, fargs = utils.deepcopy(opt.fargs) }, function()
-          cmake.debug(opt, callback)
+        return cmake.generate({ bang = false, fargs = utils.deepcopy(opt.fargs) }, function(result)
+          if not continue_in_project(project, callback, result) then
+            return
+          end
+          if result:is_ok() then
+            cmake.debug(opt, callback)
+          else
+            callback(result)
+          end
         end)
       elseif
         result_code == Types.NOT_SELECT_LAUNCH_TARGET
@@ -2033,8 +2068,15 @@ function cmake.register_dap_function()
         or result_code == Types.NOT_EXECUTABLE
       then
         -- Re Select a target that could launch
-        return cmake.select_launch_target(false, function()
-          cmake.debug(opt, callback)
+        return cmake.select_launch_target(false, function(result)
+          if not continue_in_project(project, callback, result) then
+            return
+          end
+          if result:is_ok() then
+            cmake.debug(opt, callback)
+          else
+            callback(result)
+          end
         end),
           true
       else -- if result_code == Types.SELECTED_LAUNCH_TARGET_NOT_BUILT then
@@ -2042,10 +2084,16 @@ function cmake.register_dap_function()
         return cmake.build(
           { target = config.launch_target, fargs = utils.deepcopy(opt.fargs) },
           function(build_result)
-            if not build_result:is_ok() then
+            if not continue_in_project(project, callback, build_result) then
               return
             end
+            if not build_result:is_ok() then
+              return callback(build_result)
+            end
             result = config:get_launch_target()
+            if not result:is_ok() then
+              return callback(result)
+            end
             local target_path = result.data
             local dap_config = {
               name = config.launch_target,
@@ -2067,6 +2115,8 @@ function cmake.register_dap_function()
   ---@param opt vim.api.keyset.create_user_command.command_args
   ---@param callback? fun(result: cmake.Result)
   function cmake.quick_debug(opt, callback)
+    callback = callback or function() end
+    local project = project_context:snapshot()
     -- if no target was supplied, query via ui select
     if opt.fargs[1] == nil then
       if utils.has_active_job(config.runner, config.executor) then
@@ -2075,8 +2125,15 @@ function cmake.register_dap_function()
 
       if not (config:has_build_directory()) then
         -- configure it
-        return cmake.generate({ bang = false, fargs = {} }, function()
-          cmake.quick_debug(opt, callback)
+        return cmake.generate({ bang = false, fargs = {} }, function(result)
+          if not continue_in_project(project, callback, result) then
+            return
+          end
+          if result:is_ok() then
+            cmake.quick_debug(opt, callback)
+          else
+            callback(result)
+          end
         end)
       end
 
@@ -2087,6 +2144,9 @@ function cmake.register_dap_function()
         display_targets,
         { prompt = "Select target to debug" },
         vim.schedule_wrap(function(_, idx)
+          if not continue_in_project(project, callback) then
+            return
+          end
           if not idx then
             return
           end

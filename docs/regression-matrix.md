@@ -102,3 +102,7 @@ utils_run and real integration suites remain mandatory for the extraction.
 Project/Process: see run 48557947973 at 8752f0dd for verified Red evidence
 (utils_run_spec and workflow_continuation_spec). Green changes submitted;
 all ordinary/real integration lanes remain required, Windows terminal not waived.
+
+Debug/CTest and synchronous backend startup: verified Reds in run 48559107705
+(job 149196359623) and corrected debug fixture in run 48559339399 (job
+149197195229). Green changes submitted, CI required; no tests relaxed.
