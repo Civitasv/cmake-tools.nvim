@@ -15,14 +15,11 @@ describe("real cross toolchain kit workflow", function()
       "set(CMAKE_SYSTEM_PROCESSOR arm)",
       "set(CMAKE_C_COMPILER arm-linux-gnueabihf-gcc)",
     }, dir .. "/toolchain.cmake")
-    vim.fn.writefile(
-      {
-        vim.json.encode({
-          { name = "arm", generator = "Ninja", toolchainFile = dir .. "/toolchain.cmake" },
-        }),
-      },
-      dir .. "/CMakeKits.json"
-    )
+    vim.fn.writefile({
+      vim.json.encode({
+        { name = "arm", generator = "Ninja", toolchainFile = dir .. "/toolchain.cmake" },
+      }),
+    }, dir .. "/CMakeKits.json")
     vim.cmd("cd " .. vim.fn.fnameescape(dir))
     local cmake = require("cmake-tools")
     cmake.setup({

@@ -63,3 +63,21 @@ At `07aa5922` ([CI run 48541912242](https://github.com/Civitasv/cmake-tools.nvim
 The minimum-version probe additionally found a real `vim.fs` compatibility defect
 on Neovim 0.7.2 (copy database); `minimum_version_copy_repro.lua` verifies the
 specific failure separately. The supported-version declaration is unchanged.
+
+The CTest multi-argument boundary Red (`ctest_multiple_args_repro.lua`) was
+confirmed in run 48542590937. That run plus the separately verified 0.7.2 Red
+brings the specific Red inventory to 19 unique contracts.
+
+## Windows full-suite findings (not waived)
+
+- Current-file dispatch fails for mixed Windows path separators (real workflow
+  assertion fails: expected target `app`, got nil).
+- Regenerate-on-save fails to create an autocmd (`E65: Illegal back reference`)
+  for Windows paths; configure completion may be lost and the test times out.
+- Native cmd.exe terminal initially failed creating its temporary state
+  directory via Plenary. The fixture now creates the editor data root; rerun
+  required to establish whether remaining failures belong to production.
+
+The first two have focused `tests/integration/windows_path_repros.lua` tests.
+Full Windows shards stay mandatory and red if any behavior fails. No assertion
+is removed to obtain a green status. See runs 48542145384 and 48542590937.
