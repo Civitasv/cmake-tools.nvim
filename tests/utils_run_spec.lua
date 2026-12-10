@@ -107,4 +107,26 @@ describe("utils.run", function()
     assert.is_false(completed:is_ok())
     assert.equals(1, stub_notification.stop_calls)
   end)
+
+  it("reports a backend startup exception as one failed completion", function()
+    stub_runner.run = function()
+      error("cannot start fixture")
+    end
+    local calls = {}
+    require("cmake-tools.utils").run(
+      "ctest",
+      "",
+      {},
+      {},
+      vim.loop.cwd(),
+      { name = "fake", opts = {} },
+      function(result)
+        table.insert(calls, result)
+      end
+    )
+    assert.equals(1, #calls)
+    assert.is_false(calls[1]:is_ok())
+    assert.truthy(calls[1].message:find("cannot start fixture", 1, true))
+    assert.equals(1, stub_notification.stop_calls)
+  end)
 end)

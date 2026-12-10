@@ -6,6 +6,10 @@ describe("asynchronous workflow continuation", function()
   local execute
   local pending
   local launches
+  local original_dap
+  local original_select
+  local original_list
+  local original_ctest_run
 
   before_each(function()
     root = vim.fn.getcwd()
@@ -33,6 +37,11 @@ describe("asynchronous workflow continuation", function()
         end,
       },
     })
+    original_dap = package.loaded.dap
+    original_select = vim.ui.select
+    local ctest = require("cmake-tools.test.ctest")
+    original_list = ctest.list_all_tests
+    original_ctest_run = ctest.run
     execute = utils.execute
     launches = 0
     pending = nil
@@ -44,6 +53,11 @@ describe("asynchronous workflow continuation", function()
 
   after_each(function()
     utils.execute = execute
+    package.loaded.dap = original_dap
+    vim.ui.select = original_select
+    local ctest = require("cmake-tools.test.ctest")
+    ctest.list_all_tests = original_list
+    ctest.run = original_ctest_run
     vim.cmd("cd " .. vim.fn.fnameescape(root))
     vim.fn.delete(dir, "rf")
   end)
@@ -72,6 +86,67 @@ describe("asynchronous workflow continuation", function()
     assert.is_function(pending)
     vim.cmd("cd " .. vim.fn.fnameescape(dir .. "/b"))
     pending(success())
+    assert.equals(1, launches)
+    assert.equals(1, #results)
+    assert.is_false(results[1]:is_ok())
+  end)
+
+  it("stops an obsolete CTest auto-configure and reports completion", function()
+    local results = {}
+    cmake.run_test({ fargs = {} }, function(result)
+      table.insert(results, result)
+    end)
+    assert.is_function(pending)
+    vim.cmd("cd " .. vim.fn.fnameescape(dir .. "/b"))
+    pending(success())
+    assert.equals(1, launches)
+    assert.equals(1, #results)
+    assert.is_false(results[1]:is_ok())
+  end)
+
+  it("does not launch an old CTest selection in a new project", function()
+    local ctest = require("cmake-tools.test.ctest")
+    local selection
+    local runs = 0
+    local results = {}
+    cmake.get_config().get_codemodel_targets = function()
+      return success()
+    end
+    ctest.list_all_tests = function(_, _, callback)
+      callback({ { name = "fixture", labels = {} } })
+    end
+    ctest.run = function()
+      runs = runs + 1
+    end
+    vim.ui.select = function(_, _, callback)
+      selection = callback
+    end
+    cmake.run_test({ fargs = {} }, function(result)
+      table.insert(results, result)
+    end)
+    assert.is_function(selection)
+    vim.cmd("cd " .. vim.fn.fnameescape(dir .. "/b"))
+    selection("fixture", 2)
+    assert.equals(0, runs)
+    assert.is_nil(cmake.get_config().selected_test)
+    assert.equals(1, #results)
+    assert.is_false(results[1]:is_ok())
+  end)
+
+  it("does not retry a debug workflow when configure fails", function()
+    local results = {}
+    package.loaded.dap = { run = function()
+      error("must not launch")
+    end }
+    cmake.get_config().build_type = "Debug"
+    cmake.debug({ fargs = {} }, function(result)
+      table.insert(results, result)
+    end)
+    assert.is_function(pending)
+    pending(require("cmake-tools.result"):new_error(
+      require("cmake-tools.types").CMAKE_RUN_FAILED,
+      "configure failed"
+    ))
     assert.equals(1, launches)
     assert.equals(1, #results)
     assert.is_false(results[1]:is_ok())
