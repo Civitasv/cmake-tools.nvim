@@ -13,25 +13,32 @@ jobs:
     name: Format
     runs-on: ubuntu-22.04
     steps:
-      - name: Clone repo
-        uses: actions/checkout@v2
-
-      - name: Stylua
-        uses: JohnnyMorganz/stylua-action@v3
+      - uses: actions/checkout@v4
+      - uses: JohnnyMorganz/stylua-action@v3
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          version: v0.17.1 # NOTE: we recommend pinning to a specific version in case of formatting changes
+          version: v0.17.1
           args: --check -f ./stylua.toml .
   tests:
+    name: Tests (Neovim ${{ matrix.neovim }})
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        neovim: [v0.11.5, stable]
     steps:
       - uses: actions/checkout@v4
-      - name: Prepare dependencies
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          version: ${{ matrix.neovim }}
+          neovim: true
+      - name: Prepare CMake toolchain
         run: |
-          mkdir -p _neovim
-          curl -sL https://github.com/neovim/neovim/releases/download/v0.9.0/nvim-linux64.tar.gz | tar xzf - --strip-components=1 -C "${PWD}/_neovim"
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build build-essential
       - name: Run tests
         run: |
-          export PATH="${PWD}/_neovim/bin:${PATH}"
           nvim --version
+          cmake --version
           make test

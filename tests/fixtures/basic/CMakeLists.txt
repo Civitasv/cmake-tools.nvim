@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.15)
+project(cmake_tools_fixture LANGUAGES C)
+enable_testing()
+add_executable(app main.c)
+add_test(NAME app_runs COMMAND app)
+set_tests_properties(app_runs PROPERTIES LABELS "smoke;unit")
+install(TARGETS app RUNTIME DESTINATION bin)

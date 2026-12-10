@@ -1,0 +1,125 @@
+describe("CMake core behavior", function()
+  local dir
+
+  before_each(function()
+    dir = vim.fn.tempname()
+    vim.fn.mkdir(dir, "p")
+  end)
+
+  after_each(function()
+    vim.fn.delete(dir, "rf")
+  end)
+
+  it("distinguishes successful and failed results", function()
+    local Result = require("cmake-tools.result")
+    local Types = require("cmake-tools.types")
+    local ok = Result:new(Types.SUCCESS, { value = 42 })
+    local err = Result:new_error(Types.NOT_CONFIGURED, "configure first")
+    assert.is_true(ok:is_ok())
+    assert.equals(42, ok.data.value)
+    assert.is_false(err:is_ok())
+    assert.equals("configure first", err.message)
+  end)
+
+  it("preserves argument boundaries when wrapping a command", function()
+    local utils = require("cmake-tools.utils")
+    local args = { "--build", "a path" }
+    local cmd, wrapped = utils.apply_wrap_call({ "wrapper", "--flag" }, "cmake", args)
+    assert.equals("wrapper", cmd)
+    assert.same({ "--flag", "cmake", "--build", "a path" }, wrapped)
+    assert.same({ "--build", "a path" }, args)
+  end)
+
+  it("discovers a CMake project only when CMakeLists exists", function()
+    local utils = require("cmake-tools.utils")
+    assert.is_false(utils.get_cmake_configuration(dir):is_ok())
+    vim.fn.writefile({ "cmake_minimum_required(VERSION 3.15)" }, dir .. "/CMakeLists.txt")
+    assert.is_true(utils.get_cmake_configuration(dir):is_ok())
+  end)
+
+  it("copies compilation database contents and creates parent directories", function()
+    local utils = require("cmake-tools.utils")
+    local source = dir .. "/compile_commands.json"
+    local target = dir .. "/nested/compile_commands.json"
+    vim.fn.writefile({ "[]" }, source)
+    utils.copyfile(source, target)
+    assert.same({ "[]" }, vim.fn.readfile(target))
+  end)
+
+  it("inherits build environment and applies target overrides", function()
+    local environment = require("cmake-tools.environment")
+    local config = {
+      base_settings = { env = { COMMON = "base", KEEP = "yes" } },
+      target_settings = {
+        app = { inherit_base_environment = true, env = { COMMON = "app" } },
+        isolated = { inherit_base_environment = false, env = { ONLY = "target" } },
+      },
+    }
+    assert.same({ COMMON = "base", KEEP = "yes" }, environment.get_build_environment(config))
+    assert.same({ COMMON = "app", KEEP = "yes" }, environment.get_run_environment(config, "app"))
+    assert.same({ ONLY = "target" }, environment.get_run_environment(config, "isolated"))
+    assert.same({ COMMON = "base", KEEP = "yes" }, environment.get_run_environment(config, "other"))
+  end)
+
+  it("provides default variants and identifies debuggable configurations", function()
+    local variants = require("cmake-tools.variants")
+    local defaults, choices = variants.get({}, dir)
+    assert.same({ "Debug" }, defaults.val)
+    assert.equals(4, #choices)
+    assert.is_true(variants.debuggable("Debug", dir))
+    assert.is_true(variants.debuggable("RelWithDebInfo", dir))
+    assert.is_false(variants.debuggable("Release", dir))
+    assert.same({ "-D", "CMAKE_BUILD_TYPE:STRING=Release" }, variants.build_arglist("Release", dir))
+  end)
+
+  it("selects a local kit and constructs compiler arguments", function()
+    local kits = require("cmake-tools.kits")
+    vim.fn.writefile({
+      '[{"name":"local","compilers":{"C":"cc"},"cmakeSettings":{"FEATURE":true}}]',
+    }, dir .. "/CMakeKits.json")
+    assert.same({ "local" }, kits.get(dir .. "/missing.json", dir))
+    local opts = kits.build_env_and_args("local", false, dir)
+    table.sort(opts.args)
+    assert.same({ "-DCMAKE_C_COMPILER:FILEPATH=cc", "-DFEATURE:BOOL=TRUE" }, opts.args)
+  end)
+
+  it("normalizes build preset target lists and configuration", function()
+    local BuildPreset = require("cmake-tools.build_preset")
+    local preset = BuildPreset:new(dir, { targets = "app", configuration = "Release" })
+    assert.same({ "app" }, preset:get_build_target())
+    assert.equals("Release", preset:get_build_type())
+    assert.is_true(preset:is_valid())
+    assert.same({ "a", "b" }, BuildPreset:new(dir, { targets = { "a", "b" } }):get_build_target())
+  end)
+
+  it("counts and sorts CTest labels", function()
+    local ctest = require("cmake-tools.test.ctest")
+    assert.same({
+      { label = "fast", count = 2 },
+      { label = "unit", count = 1 },
+    }, ctest.get_all_labels({
+      { name = "a", labels = { "unit", "fast" } },
+      { name = "b", labels = { "fast" } },
+    }))
+  end)
+
+  it("restores explicitly saved session selections", function()
+    local session = require("cmake-tools.session")
+    local const = require("cmake-tools.const")
+    local Config = require("cmake-tools.config")
+    local config = Config:new(const)
+    config.cwd = dir
+    local saved = {
+      build_type = "Release",
+      build_target = { "app" },
+      launch_target = "app",
+      build_directory = dir .. "/build",
+      base_settings = { build_dir = dir .. "/build" },
+    }
+    local restored = session.update(config, saved)
+    assert.equals("Release", restored.build_type)
+    assert.same({ "app" }, restored.build_target)
+    assert.equals("app", restored.launch_target)
+    assert.equals(dir .. "/build", restored:build_directory_path())
+  end)
+end)

@@ -1,21 +1,23 @@
 #!/bin/bash
-# Copied from https://github.com/nvim-neotest/neotest/blob/master/scripts/test
-tempfile=$(mktemp)
+# Preserve the editor exit status as well as Plenary's reported failures.
+set -euo pipefail
+sandbox=$(mktemp -d)
+trap 'rm -rf "$sandbox"' EXIT
+export XDG_DATA_HOME="$sandbox/data"
+export XDG_CACHE_HOME="$sandbox/cache"
+export XDG_STATE_HOME="$sandbox/state"
+export XDG_CONFIG_HOME="$sandbox/config"
+log="$sandbox/test.log"
 
-if [[ -n $1 ]]; then
-  nvim --headless --noplugin -u tests/minimal_init.vim -c "PlenaryBustedFile $1" | tee "${tempfile}"
+if [[ -n ${1:-} ]]; then
+  nvim --headless --noplugin -u tests/minimal_init.vim -c "PlenaryBustedFile $1" 2>&1 | tee "$log"
 else
-  nvim --headless --noplugin -u tests/minimal_init.vim -c "PlenaryBustedDirectory tests/ {minimal_init = 'tests/minimal_init.vim'}" | tee "${tempfile}"
+  nvim --headless --noplugin -u tests/minimal_init.vim -c "PlenaryBustedDirectory tests/ {minimal_init = 'tests/minimal_init.vim'}" 2>&1 | tee "$log"
 fi
 
-# Plenary doesn't emit exit code 1 when tests have errors during setup
-errors=$(sed 's/\x1b\[[0-9;]*m//g' "${tempfile}" | awk '/(Errors|Failed) :/ {print $3}' | grep -v '0')
-
-rm "${tempfile}"
-
-if [[ -n $errors ]]; then
-  echo "Tests failed"
-  exit 1
-fi
-
-exit 0
+sed 's/\x1b\[[0-9;]*m//g' "$log" > "$sandbox/plain.log"
+awk '
+  /Success[[:space:]]*:/ { suites++; successes += $NF }
+  /(Errors|Failed)[[:space:]]*:/ { if ($NF != 0) failed = 1 }
+  END { if (suites == 0 || successes == 0 || failed) exit 1 }
+' "$sandbox/plain.log"
