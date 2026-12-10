@@ -135,18 +135,23 @@ describe("asynchronous workflow continuation", function()
 
   it("does not retry a debug workflow when configure fails", function()
     local results = {}
-    package.loaded.dap = { run = function()
-      error("must not launch")
-    end }
+    package.loaded.dap = {
+      run = function()
+        error("must not launch")
+      end,
+    }
+    vim.fn.delete(cmake.get_config():build_directory_path(), "rf")
     cmake.get_config().build_type = "Debug"
     cmake.debug({ fargs = {} }, function(result)
       table.insert(results, result)
     end)
     assert.is_function(pending)
-    pending(require("cmake-tools.result"):new_error(
-      require("cmake-tools.types").CMAKE_RUN_FAILED,
-      "configure failed"
-    ))
+    pending(
+      require("cmake-tools.result"):new_error(
+        require("cmake-tools.types").CMAKE_RUN_FAILED,
+        "configure failed"
+      )
+    )
     assert.equals(1, launches)
     assert.equals(1, #results)
     assert.is_false(results[1]:is_ok())
