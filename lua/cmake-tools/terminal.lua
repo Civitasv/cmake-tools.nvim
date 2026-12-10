@@ -494,7 +494,7 @@ end
 
 ---@param file_name string
 local create_tmp_file = function(file_name)
-  utils.mkdir(get_tmp_dir())
+  vim.fn.mkdir(get_tmp_dir(), "p")
   local tmp_file = io.open(get_tmp_file_path(file_name), "w")
   if tmp_file then
     tmp_file:close()
@@ -553,7 +553,7 @@ local get_command_handling_on_exit = function()
     elseif is_cmd() then
       exit_code_file_path = exit_code_file_path:gsub("/", "\\")
       lock_file_path = lock_file_path:gsub("/", "\\")
-      return "echo !errorlevel! > " .. exit_code_file_path .. " && del /Q " .. lock_file_path
+      return 'echo !errorlevel! > "' .. exit_code_file_path .. '" & del /Q "' .. lock_file_path .. '"'
     else
       -- bash-like on windows
       exit_code_file_path = exit_code_file_path:gsub("\\", "/")
@@ -661,7 +661,7 @@ function _terminal.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output
     end
 
     full_cmd = shell_prefix
-      .. "cd "
+      .. (osys.iswin32 and is_cmd() and "cd /d " or "cd ")
       .. build_dir
       .. cd_sep
       .. env_script_part

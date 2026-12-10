@@ -187,7 +187,8 @@ local function get_dirty_fields(current, default)
   for key, current_value in pairs(current) do
     local default_value = default[key]
     if type(current_value) == "table" and type(default_value) == "table" then
-      if vim.islist(current_value) or vim.islist(default_value) then
+      local islist = vim.islist or vim.tbl_islist
+      if islist(current_value) or islist(default_value) then
         if not vim.deep_equal(current_value, default_value) then
           dirty[key] = current_value
         end

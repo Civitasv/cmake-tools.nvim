@@ -1586,16 +1586,35 @@ function cmake.compile_commands_from_lsp()
     return
   end
 
-  local buf = vim.api.nvim_get_current_buf()
-  local clients = vim.lsp.get_active_clients({ name = const.lsp_type })
-  for _, client in ipairs(clients) do
-    local lspbufs = vim.lsp.get_buffers_by_client_id(client.id)
-    for _, bufid in ipairs(lspbufs) do
-      vim.api.nvim_set_current_buf(bufid)
-      vim.cmd("LspRestart " .. tostring(client.id))
+  local get_clients = vim.lsp.get_clients or vim.lsp.get_active_clients
+  for _, client in ipairs(get_clients({ name = const.lsp_type })) do
+    local root = client.config.root_dir
+    if root and root:gsub("\\", "/"):lower() == config.cwd:gsub("\\", "/"):lower() then
+      local buffers = vim.lsp.get_buffers_by_client_id(client.id)
+      if vim.fn.exists(":LspRestart") == 2 then
+        vim.cmd("LspRestart " .. tostring(client.id))
+      elseif vim.lsp.start and #buffers > 0 then
+        local new_config = vim.deepcopy(client.config)
+        if const.lsp_type == "clangd" then
+          cmake.clangd_on_new_config(new_config)
+        else
+          cmake.ccls_on_new_config(new_config)
+        end
+        local id = vim.lsp.start(new_config, {
+          bufnr = buffers[1],
+          reuse_client = function()
+            return false
+          end,
+        })
+        if id then
+          for _, buf in ipairs(buffers) do
+            vim.lsp.buf_attach_client(buf, id)
+          end
+          vim.lsp.stop_client(client.id)
+        end
+      end
     end
   end
-  vim.api.nvim_set_current_buf(buf)
 end
 
 ---@param new_config table
@@ -1603,9 +1622,9 @@ function cmake.clangd_on_new_config(new_config)
   const.lsp_type = "clangd"
 
   local arg = "--compile-commands-dir=" .. config:build_directory_path()
-  for i, v in ipairs(new_config.cmd) do
-    if string.find(v, "%-%-compile%-commands%-dir=") ~= nil then
-      table.remove(new_config.cmd, i)
+  for index = #new_config.cmd, 1, -1 do
+    if new_config.cmd[index]:find("^%-%-compile%-commands%-dir=") then
+      table.remove(new_config.cmd, index)
     end
   end
   table.insert(new_config.cmd, arg)
