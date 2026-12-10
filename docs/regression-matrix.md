@@ -120,3 +120,9 @@ File API recovery: 340f26a1 shadowed Lua type(); 3550403f restored the four
 earlier File API contracts and Linux integration lanes in 48574480962.
 Path/cache/picker Reds verified in 48574787239 (stable job 149252579289);
 Green attempt preserves public interfaces and all existing tests.
+
+Workflow extraction: 93247a2d / 48575149820 confirmed the preceding four
+File API path/cache/picker contracts green. Existing clean, install, CTest,
+preset, async continuation and public API characterization tests retained
+for the scoped workflow.lua extraction. GDB setup cancellation and native
+Windows terminal remain mandatory checks.

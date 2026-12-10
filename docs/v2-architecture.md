@@ -192,3 +192,24 @@ picker file list on missing target reply. No new cache framework.
 External regeneration detection without plugin Configure, generated-source
 semantics and other editor consumers still need independent contracts.
 Full CI pending; Windows terminal still required.
+
+## Workflow extraction: clean, install and CTest
+
+At 93247a2d run 48575149820, Linux 0.11.5 job 149253627893
+confirmed the four path/cache/picker contracts green. Linux stable and
+nightly, macOS, format, optional plugins and ARM also passed. Windows
+native terminal still failed; GDB was cancelled during APT setup, not
+a failed debugger assertion. Reuse installed GDB/toolchain where present;
+the actual breakpoint test remains mandatory.
+
+The next scoped behavior-preserving extraction moves Clean, Install and
+CTest orchestration to workflow.lua, including common active-job,
+configuration and continuation guards. The facade supplies the current
+ProjectContext and the public configure operation to CTest, plus a guard
+which checks the current context rather than a captured obsolete context.
+No new workflow object or DI framework. Public functions and the CTest
+adapter protocol are unchanged. Existing clean_unconfigured_spec,
+ctest_contract_spec, ctest_multiple_args_spec, workflow_continuation_spec,
+cmake_workflow_spec, preset_workflow_spec and public_api_spec serve as
+characterization tests; no assertion changes. This is a scoped extraction,
+not completion of V2-05 or a waiver of the Windows gate. Full CI required.

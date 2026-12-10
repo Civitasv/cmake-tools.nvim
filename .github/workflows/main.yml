@@ -159,8 +159,13 @@ jobs:
           neovim: true
       - name: Prepare toolchain and dependencies
         run: |
-          sudo apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
-          sudo apt-get -o Acquire::Retries=3 install -y cmake ninja-build build-essential gdb
+          if ! command -v gdb >/dev/null; then
+            sudo apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
+            sudo apt-get -o Acquire::Retries=3 install -y gdb
+          fi
+          command -v cmake
+          command -v ninja
+          command -v cc
           make deps/plenary.nvim
           ./scripts/test-plugin-deps
           gdb --version

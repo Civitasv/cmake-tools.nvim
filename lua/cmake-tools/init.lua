@@ -15,7 +15,7 @@ local scratch = require("cmake-tools.scratch")
 local Result = require("cmake-tools.result")
 local Path = require("plenary.path")
 
-local ctest = require("cmake-tools.test.ctest")
+local Workflow = require("cmake-tools.workflow")
 
 -- Keep the Config reference for the existing public API during migration.
 local config
@@ -57,37 +57,17 @@ end
 ---@param callback fun(result: cmake.Result)
 ---@return boolean
 local function check_active_job_and_notify(callback)
-  if utils.has_active_job(config.runner, config.executor) then
-    callback(Result:new_error(Types.ANOTHER_JOB_RUNNING, "Another CMake job already running"))
-    return true
-  end
-  return false
+  return Workflow.check_active_job(config, callback)
 end
 
 ---@param callback fun(result: cmake.Result)
 ---@return cmake.Result?
 local function get_cmake_configuration_or_notify(callback)
-  local result = utils.get_cmake_configuration(config.cwd)
-  if not result:is_ok() then
-    callback(result)
-    log.error(result.message)
-    return nil
-  end
-  return result
+  return Workflow.get_configuration(config, callback)
 end
 
--- A workflow may continue after a picker or process has completed. Never
--- start another task using the settings of a newly selected project.
 local function continue_in_project(snapshot, callback, result)
-  if project_context:is_current(snapshot) then
-    return true
-  end
-  if result and not result:is_ok() then
-    callback(result)
-  else
-    callback(Result:new_error(Types.CMAKE_RUN_FAILED, "CMake project changed during workflow"))
-  end
-  return false
+  return Workflow.continue_in_project(project_context, snapshot, callback, result)
 end
 
 --- Generate build system for this project, much like the `cmake command`
@@ -304,31 +284,7 @@ end
 --- Clean targets
 ---@param callback? fun(result: cmake.Result)
 function cmake.clean(callback)
-  callback = callback or function() end
-  if check_active_job_and_notify(callback) then
-    return
-  end
-
-  if get_cmake_configuration_or_notify(callback) == nil then
-    return
-  end
-
-  local path = Path:new(config:build_directory_path())
-  if not (path / "CMakeCache.txt"):exists() then
-    -- no need to clean up as we do not have a cache
-    return callback(Result:new(Types.SUCCESS))
-  end
-
-  local args = {
-    "--build",
-    path.filename,
-    "--target",
-    "clean",
-  }
-
-  local env = environment.get_build_environment(config)
-  local cmd = const.cmake_command
-  return utils.execute(cmd, config.env_script, env, args, config.cwd, config.executor, callback)
+  return Workflow.clean(project_context, callback)
 end
 
 ---@class cmake.BuildOpts:cmake.CommandOpts
@@ -531,25 +487,7 @@ end
 ---@param opt? cmake.InstallOpts
 ---@param callback? fun(result: cmake.Result)
 function cmake.install(opt, callback)
-  callback = callback or function() end
-  if check_active_job_and_notify(callback) then
-    return
-  end
-
-  if get_cmake_configuration_or_notify(callback) == nil then
-    return
-  end
-
-  opt = opt or {}
-  local fargs = opt.fargs or {}
-
-  local cmd, args = utils.apply_wrap_call(
-    opt.wrap_call,
-    const.cmake_command,
-    { "--install", config:build_directory_path() }
-  )
-  vim.list_extend(args, fargs)
-  return utils.execute(cmd, config.env_script, {}, args, config.cwd, config.executor, callback)
+  return Workflow.install(project_context, opt, callback)
 end
 
 function cmake.close_executor()
@@ -1347,118 +1285,7 @@ end
 ---@param opt vim.api.keyset.create_user_command.command_args
 ---@param callback? fun(result: cmake.Result)
 function cmake.run_test(opt, callback)
-  callback = callback or function() end
-  if utils.has_active_job(config.runner, config.executor) then
-    return
-  end
-  if get_cmake_configuration_or_notify(callback) == nil then
-    return
-  end
-
-  local project = project_context:snapshot()
-  local ct = config:get_codemodel_targets()
-  if not (config:has_build_directory()) or not (ct.code == Types.SUCCESS) then
-    -- configure it
-    return cmake.generate({ bang = false, fargs = {} }, function(result)
-      if not continue_in_project(project, callback, result) then
-        return
-      end
-      if result:is_ok() then
-        if
-          config:has_build_directory() and config:get_codemodel_targets().code == Types.SUCCESS
-        then
-          cmake.run_test(opt, callback)
-        else
-          callback(Result:new_error(Types.NOT_CONFIGURED, "No CMake codemodel after configure"))
-        end
-      else
-        callback(result)
-      end
-    end)
-  end
-
-  local env = environment.get_build_environment(config)
-  local preset_name = nil
-  if config.test_preset and Presets.exists(config.cwd) then
-    local presets = Presets:parse(config.cwd)
-    local test_preset = presets:get_test_preset(config.test_preset)
-    if test_preset and test_preset:isValid() then
-      preset_name = config.test_preset
-    end
-  end
-  local build_dir = config:build_directory_path()
-  local test_project = project_context:snapshot(true)
-
-  ctest.list_all_tests(build_dir, preset_name, function(all_tests)
-    if not continue_in_project(test_project, callback) then
-      return
-    end
-    if #all_tests == 0 then
-      return
-    end
-
-    local items = {}
-    local display = {}
-
-    local Type = {
-      ALL = 1,
-      LABEL = 2,
-      TEST = 3,
-    }
-
-    table.insert(items, { type = Type.ALL })
-    table.insert(display, "all")
-
-    if config:ctest_show_labels() then
-      local labels = ctest.get_all_labels(all_tests)
-      for _, entry in ipairs(labels) do
-        table.insert(items, { type = Type.LABEL, label = entry.label })
-        table.insert(
-          display,
-          table.concat({ "[label]", entry.label, "(" .. entry.count, "tests)" }, " ")
-        )
-      end
-    end
-
-    for _, test in ipairs(all_tests) do
-      table.insert(items, { type = Type.TEST, name = test.name })
-      table.insert(display, test.name)
-    end
-
-    -- Move last selected test to front of picker list
-    if config.selected_test then
-      for idx = 1, #display do
-        if display[idx] == config.selected_test then
-          table.insert(items, 1, table.remove(items, idx))
-          table.insert(display, 1, table.remove(display, idx))
-          break
-        end
-      end
-    end
-
-    vim.ui.select(display, { prompt = "select test to run" }, function(choice, idx)
-      if not continue_in_project(test_project, callback) then
-        return
-      end
-      if not idx then
-        return
-      end
-      config.selected_test = choice
-      local selected = items[idx]
-      local run_opt = vim.tbl_extend("force", opt, {
-        preset = preset_name,
-        build_dir = build_dir,
-      })
-
-      if selected.type == Type.LABEL then
-        run_opt.label = selected.label
-      elseif selected.type == Type.TEST then
-        run_opt.test_name = selected.name
-      end
-
-      ctest.run(const.ctest_command, env, config, run_opt)
-    end)
-  end)
+  return Workflow.run_test(project_context, opt, callback, cmake.generate, continue_in_project)
 end
 
 ---@param opt cmake.RunOpts
