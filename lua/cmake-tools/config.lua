@@ -224,43 +224,63 @@ function Config:generate_query_files()
   return Result:new(Types.SUCCESS, true, "yeah, that could be")
 end
 
+local function read_reply(path)
+  local ok, data = pcall(function()
+    return vim.json.decode(Path:new(path):read())
+  end)
+  if ok and type(data) == "table" then
+    return data
+  end
+end
+
+local function find_reply(directory, kind, version)
+  local indexes = scandir.scan_dir(directory.filename, { search_pattern = "index-.*%.json$" })
+  table.sort(indexes)
+  if #indexes > 0 then
+    local index = read_reply(indexes[#indexes])
+    local entry = index and index.reply and index.reply[kind .. "-v" .. version]
+    if entry and entry.jsonFile then
+      return read_reply((directory / entry.jsonFile).filename)
+    end
+    return nil
+  end
+  local files = scandir.scan_dir(directory.filename, { search_pattern = kind .. "*" })
+  table.sort(files)
+  return files[1] and read_reply(files[1])
+end
+
 ---@return cmake.Result
 function Config:get_cmake_files()
-  -- if reply_directory exists
-  local reply_directory = Path:new(self.reply_directory)
-  if not reply_directory:exists() then
+  local directory = Path:new(self.reply_directory)
+  if not directory:exists() then
     return Result:new(Types.NOT_CONFIGURED, nil, "Configure fail")
   end
-
-  local found_files = scandir.scan_dir(reply_directory.filename, { search_pattern = "cmakeFiles*" })
-  if #found_files == 0 then
-    return Result:new(Types.CANNOT_FIND_CODEMODEL_FILE, nil, "Unable to find codemodel file")
+  local reply = find_reply(directory, "cmakeFiles", 1)
+  if not reply or type(reply.inputs) ~= "table" then
+    return Result:new(Types.CANNOT_FIND_CODEMODEL_FILE, nil, "Missing or invalid cmakeFiles reply")
   end
-  local codemodel = Path:new(found_files[1])
-  local codemodel_json = vim.json.decode(codemodel:read())
-  return Result:new(Types.SUCCESS, codemodel_json["inputs"], "find it")
+  return Result:new(Types.SUCCESS, reply.inputs, "find it")
 end
 
 ---@return cmake.Result
 function Config:get_codemodel_targets()
-  -- if reply_directory exists
-  local reply_directory = Path:new(self.reply_directory)
-  if not reply_directory:exists() then
+  local directory = Path:new(self.reply_directory)
+  if not directory:exists() then
     return Result:new(Types.NOT_CONFIGURED, nil, "Configure fail")
   end
-
-  local found_files = scandir.scan_dir(reply_directory.filename, { search_pattern = "codemodel*" })
-  if #found_files == 0 then
-    return Result:new(Types.CANNOT_FIND_CODEMODEL_FILE, nil, "Unable to find codemodel file")
-  end
-  local codemodel = Path:new(found_files[1])
-  local codemodel_json = vim.json.decode(codemodel:read())
-  for _, config in ipairs(codemodel_json["configurations"]) do
-    if config["name"] == self.build_type then
-      return Result:new(Types.SUCCESS, config["targets"], "find it")
+  local reply = find_reply(directory, "codemodel", 2)
+  local configurations = reply and reply.configurations
+  if type(configurations) == "table" then
+    for _, configuration in ipairs(configurations) do
+      if configuration.name == self.build_type and type(configuration.targets) == "table" then
+        return Result:new(Types.SUCCESS, configuration.targets, "find it")
+      end
+    end
+    if configurations[1] and type(configurations[1].targets) == "table" then
+      return Result:new(Types.SUCCESS, configurations[1].targets, "find it")
     end
   end
-  return Result:new(Types.SUCCESS, codemodel_json["configurations"][1]["targets"], "find it") -- Return the first else
+  return Result:new(Types.CANNOT_FIND_CODEMODEL_FILE, nil, "Missing or invalid codemodel reply")
 end
 
 ---@param codemodel_target table
@@ -312,7 +332,11 @@ end
 ---@param target_info table
 ---@return cmake.Result
 function Config:get_launch_target_from_info(target_info)
-  local target_path = target_info["artifacts"][1]["path"]
+  local artifact = target_info and target_info.artifacts and target_info.artifacts[1]
+  if not artifact then
+    return Result:new(Types.NOT_EXECUTABLE, nil, "Target has no executable artifact")
+  end
+  local target_path = artifact.path
   if require("cmake-tools.osys").iswin32 then
     target_path = target_path:gsub("/", "\\")
   end
@@ -357,7 +381,8 @@ function Config:check_build_target()
   end
 
   -- 2. not select build target yet
-  if not self.build_target then
+  local target_name = type(self.build_target) == "table" and self.build_target[1] or self.build_target
+  if type(target_name) ~= "string" then
     return Result:new(Types.NOT_SELECT_BUILD_TARGET, nil, "You need to select Build target first")
   end
 
@@ -368,7 +393,7 @@ function Config:check_build_target()
   codemodel_targets = codemodel_targets.data
 
   for _, target in ipairs(codemodel_targets) do
-    if self.build_target == target["name"] then
+    if target_name == target["name"] then
       local target_info = self:get_code_model_target_info(target)
       -- local type = target_info["type"]:lower():gsub("_", " ")
       return Result:new(Types.SUCCESS, target_info, "Success")
@@ -378,7 +403,7 @@ function Config:check_build_target()
   return Result:new(
     Types.NOT_A_BUILD_TARGET,
     nil,
-    "Unable to find the following target: " .. self.build_target
+    "Unable to find the following target: " .. target_name
   )
 end
 
@@ -390,8 +415,11 @@ function Config:get_build_target()
     return check_result
   end
   local target_info = check_result.data
-  local target_path = target_info["artifacts"][1]["path"]
-  target_path = Path:new(target_path)
+  local artifact = target_info.artifacts and target_info.artifacts[1]
+  if not artifact then
+    return Result:new(Types.NOT_A_BUILD_TARGET, nil, "Target has no artifact")
+  end
+  local target_path = Path:new(artifact.path)
   if not target_path:is_absolute() then
     -- then it is a relative path, based on build directory
     local build_directory = Path:new(self.build_directory)
@@ -527,19 +555,17 @@ function Config:launch_targets_with_sources()
   return get_targets(self, { has_all = false, only_executable = true, query_sources = true })
 end
 
-local _virtual_targets = nil
-
 function Config:update_targets()
-  _virtual_targets =
+  self._virtual_targets =
     get_targets(self, { has_all = false, only_executable = false, query_sources = true })
 end
 
 ---@return cmake.Result?
 function Config:build_targets_with_sources()
-  if not _virtual_targets then
+  if not self._virtual_targets then
     self:update_targets()
   end
-  return _virtual_targets
+  return self._virtual_targets
 end
 
 ---Update build type from configure and build presets
@@ -572,12 +598,16 @@ function Config:update_build_type()
   end
   local configuration_types = configure_preset:get_build_configuration_types()
 
-  if not configuration_types then
-    return
-  end
   local build_type_from_build_preset = build_preset:get_build_type()
 
   if not build_type_from_build_preset then
+    return
+  end
+  local generator = configure_preset.generator or ""
+  if not configuration_types then
+    if generator == "Ninja Multi-Config" or generator == "Xcode" or generator:match("^Visual Studio") then
+      self.build_type = build_type_from_build_preset
+    end
     return
   end
   local exists = false
