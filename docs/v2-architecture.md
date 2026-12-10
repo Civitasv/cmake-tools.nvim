@@ -213,3 +213,17 @@ ctest_contract_spec, ctest_multiple_args_spec, workflow_continuation_spec,
 cmake_workflow_spec, preset_workflow_spec and public_api_spec serve as
 characterization tests; no assertion changes. This is a scoped extraction,
 not completion of V2-05 or a waiver of the Windows gate. Full CI required.
+
+## Core workflow extraction
+
+The scoped Clean/Install/CTest extraction at 0f22ea91 passed 14 of 15
+validation jobs in 48577069236, including real GDB and ARM. Only the
+native Windows terminal contract failed. Extend the same extraction to
+Configure, Build, Run, QuickBuild/QuickRun, Debug/QuickDebug. Keep the
+public facade as an explicit collaborator for selection, editor hooks,
+and public recursive dispatch, including test doubles; no reverse require
+of init.lua. Every workflow captures its starting context and checks
+against the facade's current context before continuing. Do not change
+command arguments, callbacks or assertions in this extraction. Remaining
+picker/current-file behavior and cancellation contracts still need work;
+Windows remains required.

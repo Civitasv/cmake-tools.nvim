@@ -126,3 +126,7 @@ File API path/cache/picker contracts green. Existing clean, install, CTest,
 preset, async continuation and public API characterization tests retained
 for the scoped workflow.lua extraction. GDB setup cancellation and native
 Windows terminal remain mandatory checks.
+
+Core workflow extraction uses 0f22ea91 / 48577069236 as characterization
+evidence (14/15 validation lanes, native Windows terminal only failure).
+Public API, real workflow, preset, async and DAP tests remain unchanged.
