@@ -31,8 +31,8 @@ make test
 stylua --check -f ./stylua.toml .
 ```
 
-The test launcher uses disposable XDG directories and fails for nonzero
-Neovim exit status or missing/failing Plenary summaries. Tests must not silently
+The test launcher runs each suite in its own disposable HOME and XDG directories
+and fails for nonzero Neovim exit status or missing/failing Plenary summaries. Tests must not silently
 skip a missing tool. The initial CI uses Linux and two Neovim lanes; these are
 test lanes, not a decision to drop older versions. Expand the matrix before v2
 release. See [regression matrix](regression-matrix.md) for unresolved coverage.
