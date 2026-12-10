@@ -33,6 +33,8 @@ jobs:
             neovim: stable
           - os: macos-latest
             neovim: stable
+          - os: ubuntu-latest
+            neovim: nightly
     steps:
       - uses: actions/checkout@v4
       - uses: rhysd/action-setup-vim@v1
@@ -119,6 +121,7 @@ jobs:
         run: |
           $files = @(Get-ChildItem tests -Recurse -Filter "*_spec.lua" | Where-Object Name -ne "native_terminal_spec.lua" | ForEach-Object FullName)
           $files += "tests/integration/windows_workflow.lua"
+          $files += "tests/integration/windows_terminal.lua"
           ./scripts/test-windows.ps1 -Files $files
 
   lsp-legacy:
@@ -166,3 +169,17 @@ jobs:
           ./scripts/test-plugin-deps
           gdb --version
       - run: ./scripts/test tests/integration/gdb_debug.lua
+
+  minimum-version:
+    name: Documented Neovim 0.7 compatibility probe (informational)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          version: v0.7.2
+          neovim: true
+      - run: make deps/plenary.nvim
+      - run: ./scripts/test tests/integration/minimum_version.lua

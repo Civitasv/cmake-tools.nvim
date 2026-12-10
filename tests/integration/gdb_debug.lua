@@ -5,7 +5,10 @@ describe("real GDB debug adapter integration", function()
     local dir = vim.fn.tempname()
     vim.fn.mkdir(dir, "p")
     for _, name in ipairs({ "CMakeLists.txt", "main.c" }) do
-      vim.fn.writefile(vim.fn.readfile(root .. "/tests/fixtures/basic/" .. name), dir .. "/" .. name)
+      vim.fn.writefile(
+        vim.fn.readfile(root .. "/tests/fixtures/basic/" .. name),
+        dir .. "/" .. name
+      )
     end
     vim.cmd("cd " .. vim.fn.fnameescape(dir))
     vim.cmd("edit " .. vim.fn.fnameescape(dir .. "/main.c"))
@@ -39,9 +42,12 @@ describe("real GDB debug adapter integration", function()
     end
     local ok, err = pcall(function()
       cmake.debug({ target = "app" })
-      assert.is_true(vim.wait(30000, function()
-        return stopped ~= nil
-      end, 20), "GDB never stopped")
+      assert.is_true(
+        vim.wait(30000, function()
+          return stopped ~= nil
+        end, 20),
+        "GDB never stopped"
+      )
       assert.equals("breakpoint", stopped.reason)
       assert.is_true(vim.wait(10000, function()
         local session = dap.session()

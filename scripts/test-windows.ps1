@@ -24,10 +24,30 @@ foreach ($file in $Files) {
         $env:TEMP = Join-Path $suite 'tmp'
         $env:TMP = $env:TEMP
         $env:CMAKE_TOOLS_TEST_FILE = (Resolve-Path $file).Path
-        $output = & nvim --headless --noplugin -i NONE -u tests/minimal_init.vim -c 'lua require("plenary.busted").run(vim.env.CMAKE_TOOLS_TEST_FILE)' 2>&1
-        $code = $LASTEXITCODE
-        $output | ForEach-Object { Write-Host $_ }
-        $plain = (($output | ForEach-Object { "$_" }) -join "`n") -replace '\x1b\[[0-9;]*m', ''
+        Write-Host "Running $file"
+        $info = [System.Diagnostics.ProcessStartInfo]::new()
+        $info.FileName = (Get-Command nvim -CommandType Application).Source
+        $info.WorkingDirectory = $root
+        $info.UseShellExecute = $false
+        $info.RedirectStandardOutput = $true
+        $info.RedirectStandardError = $true
+        foreach ($arg in @('--headless','--noplugin','-i','NONE','-u','tests/minimal_init.vim','-c','lua require("plenary.busted").run(vim.env.CMAKE_TOOLS_TEST_FILE)')) {
+            $info.ArgumentList.Add($arg)
+        }
+        $process = [System.Diagnostics.Process]::Start($info)
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        if (-not $process.WaitForExit(90000)) {
+            Write-Host "Suite timed out: $file"
+            $process.Kill($true)
+            $process.WaitForExit()
+            $failed = $true
+        }
+        $code = $process.ExitCode
+        $output = $stdout.GetAwaiter().GetResult() + "`n" + $stderr.GetAwaiter().GetResult()
+        Write-Host $output
+        $process.Dispose()
+        $plain = $output -replace '\x1b\[[0-9;]*m', ''
         if ($code -ne 0 -or $plain -notmatch '(?m)^Success\s*:\s*[1-9][0-9]*\s*$' -or $plain -notmatch '(?m)^Failed\s*:\s*0\s*$' -or $plain -notmatch '(?m)^Errors\s*:\s*0\s*$') {
             $failed = $true
         }
