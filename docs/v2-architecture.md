@@ -227,3 +227,25 @@ against the facade's current context before continuing. Do not change
 command arguments, callbacks or assertions in this extraction. Remaining
 picker/current-file behavior and cancellation contracts still need work;
 Windows remains required.
+
+## Editor and session boundaries
+
+Core workflow extraction 9f447989 passed all three Linux lanes, GDB,
+ARM, and optional plugins in 48578365457; formatting corrected in
+0f05ba4b. Editor duplicate CursorMoved registration was reproduced
+(3 instead of 1) in 48578563114, job 149265804994. Corrected session
+fixture 5c4e0107 / 48578835452, stable job 149266686943, confirmed
+three failures: absent versioned JSON, valid payload ignored, and
+destructive serialization failure. Unknown version rejection was
+already green on the old reader (which ignored all JSON).
+
+Move compilation database and autocmd ownership to editor.lua; clear
+the owned augroup on repeated setup, guard delayed regenerate/scratch
+callbacks, and preserve user enter events. Session writes versioned
+JSON to a temporary sibling and renames it over the destination only
+after successful serialization and write. Read JSON with top-level
+and base-setting type checks; retain trusted legacy Lua read with an
+empty environment for migration and keep legacy files untouched.
+This is not a parser for untrusted legacy Lua; do not import arbitrary
+legacy files. Deeper schema validation, failed rename and migration
+write-back tests remain open. No new runtime dependencies. Full CI required.

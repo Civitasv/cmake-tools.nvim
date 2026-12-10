@@ -130,3 +130,9 @@ Windows terminal remain mandatory checks.
 Core workflow extraction uses 0f22ea91 / 48577069236 as characterization
 evidence (14/15 validation lanes, native Windows terminal only failure).
 Public API, real workflow, preset, async and DAP tests remain unchanged.
+
+Core workflow extraction: 48578365457 green Linux, GDB, ARM and optional
+plugin lanes; format corrected. Editor repeated setup Red 48578563114
+(job 149265804994); session three Reds 48578835452 (job 149266686943)
+and unknown version rejection characterization. Green submitted; all
+existing tests remain mandatory.
