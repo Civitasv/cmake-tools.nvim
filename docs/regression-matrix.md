@@ -115,3 +115,8 @@ File API target boundaries: verified four Reds in 48572536019 (stable job
 149244180526), then submitted extraction/fix preserving Config methods.
 Prior shared adapter tests passed in 48562635073; format corrected in
 f5b97a9d. ARM dependency availability and Windows terminal remain tracked.
+
+File API recovery: 340f26a1 shadowed Lua type(); 3550403f restored the four
+earlier File API contracts and Linux integration lanes in 48574480962.
+Path/cache/picker Reds verified in 48574787239 (stable job 149252579289);
+Green attempt preserves public interfaces and all existing tests.

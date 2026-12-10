@@ -10,6 +10,9 @@ function M.get_files_from_target(target)
   local info = config:get_code_model_target_info(target)
 
   local files = {}
+  if not info then
+    return files
+  end
 
   if info.sourceGroups then
     for _, v in ipairs(info.sourceGroups) do

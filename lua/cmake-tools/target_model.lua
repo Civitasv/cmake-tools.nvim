@@ -1,4 +1,5 @@
 -- Build target lists and lookup maps from the Config File API reader.
+local Path = require("plenary.path")
 local Result = require("cmake-tools.result")
 local Types = require("cmake-tools.types")
 
@@ -6,6 +7,15 @@ local M = {}
 
 function M.invalid_reply()
   return Result:new_error(Types.CANNOT_FIND_CODEMODEL_FILE, "Missing or invalid target reply")
+end
+
+---Resolve File API paths relative to their documented root only when needed.
+function M.resolve_path(root, path)
+  local value = Path:new(path)
+  if value:is_absolute() then
+    return value
+  end
+  return Path:new(root) / value
 end
 
 function M.list(config, opt)
@@ -46,7 +56,7 @@ function M.list(config, opt)
         if type(artifact) ~= "table" or type(artifact.path) ~= "string" then
           return M.invalid_reply()
         end
-        abs_path = config.build_directory .. "/" .. artifact.path
+        abs_path = M.resolve_path(config.build_directory, artifact.path).filename
       end
       if not (opt.only_executable and (target_type ~= "executable")) then
         if target_name == config.build_target then
@@ -70,16 +80,13 @@ function M.list(config, opt)
           if type(source) ~= "table" or type(source.path) ~= "string" then
             return M.invalid_reply()
           end
-          local source_abs_path = config.cwd .. "/" .. source.path
-          table.insert(
-            sources,
-            {
-              path = source_abs_path,
-              type = target_type,
-              name = target_name,
-              display_name = display_name,
-            }
-          )
+          local source_abs_path = M.resolve_path(config.cwd, source.path).filename
+          table.insert(sources, {
+            path = source_abs_path,
+            type = target_type,
+            name = target_name,
+            display_name = display_name,
+          })
         end
       end
     end

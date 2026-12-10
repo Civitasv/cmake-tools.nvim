@@ -267,13 +267,7 @@ function Config:get_launch_target_from_info(target_info)
   if require("cmake-tools.osys").iswin32 then
     target_path = target_path:gsub("/", "\\")
   end
-  target_path = Path:new(target_path)
-  if not target_path:is_absolute() then
-    -- then it is a relative path, based on build directory
-    local build_directory = Path:new(self.build_directory)
-    target_path = build_directory / target_path
-  end
-  -- else it is an absolute path
+  target_path = TargetModel.resolve_path(self.build_directory, target_path)
 
   if not target_path:is_file() then
     return Result:new(
@@ -350,13 +344,7 @@ function Config:get_build_target()
   if not artifact then
     return Result:new(Types.NOT_A_BUILD_TARGET, nil, "Target has no artifact")
   end
-  local target_path = Path:new(artifact.path)
-  if not target_path:is_absolute() then
-    -- then it is a relative path, based on build directory
-    local build_directory = Path:new(self.build_directory)
-    target_path = build_directory / target_path
-  end
-  -- else it is an absolute path
+  local target_path = TargetModel.resolve_path(self.build_directory, artifact.path)
 
   if not target_path:is_file() then
     return Result:new(
@@ -405,11 +393,24 @@ end
 function Config:update_targets()
   self._virtual_targets =
     TargetModel.list(self, { has_all = false, only_executable = false, query_sources = true })
+  self._virtual_targets_context = {
+    cwd = self.cwd,
+    reply_directory = self.reply_directory.filename,
+    build_type = self.build_type,
+  }
 end
 
----@return cmake.Result?
+---@return cmake.Result
 function Config:build_targets_with_sources()
-  if not self._virtual_targets then
+  local context = self._virtual_targets_context
+  if
+    not self._virtual_targets
+    or not self._virtual_targets:is_ok()
+    or not context
+    or context.cwd ~= self.cwd
+    or context.reply_directory ~= self.reply_directory.filename
+    or context.build_type ~= self.build_type
+  then
     self:update_targets()
   end
   return self._virtual_targets

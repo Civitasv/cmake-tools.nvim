@@ -169,3 +169,26 @@ malformed target replies produce a failed Result rather than throwing;
 the low-level target reader returns nil. Utility sources are optional.
 No caching or broad public API changes in this pass; additional target
 path and editor consumer contracts remain open. Full CI required.
+
+## File API regression recovery and target path/cache boundaries
+
+The first extraction 340f26a1 introduced a local variable named type that
+shadowed Lua's built-in type() and broke target list validation, including
+real Configure workflows, DAP, and optional plugins (run 48572819892).
+The isolated fix 3550403f renamed the local to target_type; run
+48574480962 passed all three Linux editor lanes, GDB, optional plugins,
+ARM cross-toolchain and all four earlier File API regression contracts.
+StyLua requested formatting of the longer source record; the follow-up
+uses the exact table.insert layout requested by its diff.
+
+Red 476ff092, run 48574787239, Linux stable job 149252579289 confirmed four
+additional failures: duplicate root prefix on absolute target paths,
+stale source mapping after build-directory or build-type changes, and a
+missing target reply raising in the file picker. The scoped fix shares
+path resolution across target listing and selected artifact lookup,
+keys the existing virtual-target cache by source root, reply directory
+and build type, retries failed cache entries, and returns an empty
+picker file list on missing target reply. No new cache framework.
+External regeneration detection without plugin Configure, generated-source
+semantics and other editor consumers still need independent contracts.
+Full CI pending; Windows terminal still required.
