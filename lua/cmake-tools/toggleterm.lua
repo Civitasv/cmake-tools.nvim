@@ -1,6 +1,5 @@
-local osys = require("cmake-tools.osys")
 local log = require("cmake-tools.log")
-local utils = require("cmake-tools.utils")
+local shell = require("cmake-tools.shell")
 
 ---@class _toggleterm : executor, runner
 local _toggleterm = {
@@ -19,36 +18,7 @@ end
 
 function _toggleterm.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output)
   local _terminal = require("toggleterm.terminal")
-  local full_cmd = ""
-
-  -- Launch form executable's build directory by default
-  full_cmd = "cd " .. utils.shell_quote(cwd) .. " &&"
-
-  if env_script and env_script:match("^%s*$") == nil then
-    local cleaned = env_script:gsub("%s*$", "")
-    full_cmd = full_cmd .. " " .. cleaned .. " &&"
-  end
-
-  if osys.iswin32 then
-    for k, v in pairs(env) do
-      full_cmd = full_cmd .. " set " .. k .. "=" .. v .. "&&"
-    end
-  else
-    for k, v in pairs(env) do
-      full_cmd = full_cmd .. " " .. k .. "=" .. v .. ""
-    end
-  end
-
-  full_cmd = full_cmd .. " " .. utils.shell_quote(cmd)
-
-  if osys.islinux or osys.iswsl or osys.ismac then
-    full_cmd = " " .. full_cmd -- adding a space in front of the command prevents bash from recording the command in the history (if configured)
-  end
-
-  -- Add args to the cmd
-  for _, arg in ipairs(args) do
-    full_cmd = full_cmd .. " " .. utils.shell_quote(arg)
-  end
+  local full_cmd = shell.build_shell_command(cmd, env_script, env, args, cwd)
 
   _toggleterm.cmd = full_cmd
   if opts.singleton and _toggleterm.term then

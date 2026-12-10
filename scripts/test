@@ -29,7 +29,7 @@ run_file() {
     TMPDIR="$suite/tmp" \
     CMAKE_TOOLS_TEST_FILE="$file" \
     "$timeout_cmd" --kill-after=5s 90s nvim --headless --noplugin -i NONE -u tests/minimal_init.vim \
-      -c 'lua require("plenary.busted").run(vim.env.CMAKE_TOOLS_TEST_FILE)' >"$suite/test.log" 2>&1; then
+      -c 'lua dofile(vim.g.cmake_tools_root .. "/tests/runner.lua").run(vim.env.CMAKE_TOOLS_TEST_FILE)' >"$suite/test.log" 2>&1; then
     cat "$suite/test.log"
     return 1
   fi

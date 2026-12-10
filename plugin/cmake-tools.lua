@@ -1,4 +1,4 @@
---- The cmake-tools plugin for neovim v0.7.0+.
+--- The cmake-tools plugin for neovim v0.10.0+.
 -- This plugin is intended to support cmake integration in neovim.
 
 local function call_cmake(fn, fixed_arg)

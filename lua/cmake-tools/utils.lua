@@ -1,4 +1,4 @@
-local Path = require("plenary.path")
+local Path = require("cmake-tools.fs_path")
 local osys = require("cmake-tools.osys")
 local Result = require("cmake-tools.result")
 local Types = require("cmake-tools.types")
@@ -118,7 +118,7 @@ function utils.copyfile(src, target)
     return
   end
 
-  local ok, err = vim.loop.fs_copyfile(src, target)
+  local ok, err = vim.uv.fs_copyfile(src, target)
   if not ok then
     log.error("Cannot copy " .. src .. " to " .. target .. ": " .. tostring(err))
   end
@@ -129,10 +129,10 @@ function utils.softlink(src, target)
     return
   end
 
-  local stat = vim.loop.fs_lstat(target)
+  local stat = vim.uv.fs_lstat(target)
   if stat then
     if stat.type == "link" then
-      if vim.loop.fs_readlink(target) == src then
+      if vim.uv.fs_readlink(target) == src then
         return
       end
     end
@@ -147,7 +147,7 @@ function utils.softlink(src, target)
     return
   end
 
-  local ok, err = vim.loop.fs_symlink(src, target)
+  local ok, err = vim.uv.fs_symlink(src, target)
   if not ok then
     log.error("Cannot link " .. target .. " to " .. src .. ": " .. tostring(err))
   end

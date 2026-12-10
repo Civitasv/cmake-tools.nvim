@@ -35,12 +35,12 @@ stylua --check -f ./stylua.toml .
 
 The test launcher runs each suite in its own disposable HOME and XDG directories
 and bounds each suite to 90 seconds, with a 5-second forced termination grace period.
-It fails for nonzero Neovim exit status or missing/failing Plenary summaries.
-Plenary is pinned in scripts/plenary-revision. Tests must not silently skip a missing tool.
+It fails for nonzero Neovim exit status or missing/failing runner summaries from
+`tests/runner.lua`. Tests must not silently skip a missing tool.
 CI runs the complete regular suite on Linux (0.11.5, stable and nightly) and macOS
 (stable), plus sharded Windows regression tests, pinned real optional integrations,
-real GDB, ARM and legacy/native LSP. The ci-required job requires every lane to succeed.
-These are test lanes, not a change to minimum supported Neovim. Complete the remaining platform obligations before release. See [regression matrix](regression-matrix.md) for unresolved coverage.
+real GDB, ARM, legacy/native LSP, and documented minimum Neovim 0.10.4 probes.
+The ci-required job requires every lane to succeed. Complete the remaining platform obligations before release. See [regression matrix](regression-matrix.md) for unresolved coverage.
 
 ## Definition of done
 
@@ -69,6 +69,6 @@ without the legacy command is independently reproduced on stable.
 Windows normal tests are sharded by sorted file paths and each suite has a
 90-second bounded process timeout and a separate output drain deadline. The
 POSIX native terminal suite is replaced on Windows by a native cmd.exe suite.
-Nightly runs the complete POSIX suite. The documented minimum 0.7.2 runs an
-initialization and database-copy tests; this is not proof of complete 0.7 compatibility. Real GDB breakpoint/continue and real
+Nightly runs the complete POSIX suite. The documented minimum 0.10.4 runs
+initialization and database-copy tests. Real GDB breakpoint/continue and real
 LSP client integration have their own jobs.

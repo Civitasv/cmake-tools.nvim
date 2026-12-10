@@ -15,7 +15,9 @@ contracts into module documentation and tests when implemented.
 - Separate project state, CMake model, workflow, process and editor integration.
   Explicit dependencies and small behavior-oriented tests are more important
   than file count or arbitrary LOC targets.
-- Minimum Neovim support stays unchanged until a separately approved migration.
+- Minimum Neovim support is upgraded in v2 to **0.10+** (`vim.uv`, `vim.system`,
+  `vim.json`, `vim.islist`, native `nvim_open_win`), eliminating all runtime
+  and core test dependencies on archived `plenary.nvim`.
   No changes to supported backends by silent fallback.
 
 ## Contracts and implementation sequence

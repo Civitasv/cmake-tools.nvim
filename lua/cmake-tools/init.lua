@@ -3,18 +3,13 @@ local utils = require("cmake-tools.utils")
 local Types = require("cmake-tools.types")
 local const = require("cmake-tools.const")
 local Project = require("cmake-tools.project")
-local variants = require("cmake-tools.variants")
-local kits = require("cmake-tools.kits")
 local Presets = require("cmake-tools.presets")
 local log = require("cmake-tools.log")
-local window = require("cmake-tools.window")
 local environment = require("cmake-tools.environment")
-local file_picker = require("cmake-tools.file_picker")
-local Result = require("cmake-tools.result")
-local Path = require("plenary.path")
-
 local Workflow = require("cmake-tools.workflow")
 local Editor = require("cmake-tools.editor")
+local Pickers = require("cmake-tools.pickers")
+local SettingsUI = require("cmake-tools.settings_ui")
 
 -- Keep the ProjectContext as the single source of truth for the active Config.
 local project_context
@@ -58,22 +53,6 @@ function cmake.setup(values)
   cmake.register_autocmd()
   cmake.register_autocmd_provided_by_users()
   cmake.register_scratch_buffer(config.executor.name, config.runner.name)
-end
-
----@param callback fun(result: cmake.Result)
----@return boolean
-local function check_active_job_and_notify(callback)
-  return Workflow.check_active_job(current_config(), callback)
-end
-
----@param callback fun(result: cmake.Result)
----@return cmake.Result?
-local function get_cmake_configuration_or_notify(callback)
-  return Workflow.get_configuration(current_config(), callback)
-end
-
-local function continue_in_project(snapshot, callback, result)
-  return Workflow.continue_in_project(project_context, snapshot, callback, result)
 end
 
 --- Generate build system for this project, much like the `cmake command`
@@ -155,49 +134,13 @@ end
 ---@param vars table<string, string|number|table>
 ---@return string
 function cmake.substitute_path(path, vars)
-  for key, value in pairs(vars) do
-    if type(value) == "string" or type(value) == "number" then
-      path = path:gsub("${" .. key .. "}", value)
-    else
-      if next(value) then
-        local prefix = key .. "."
-        for innerkey, innervalue in pairs(value) do
-          if type(innervalue) == "string" or type(innervalue) == "number" then
-            path = path:gsub("${" .. prefix .. innerkey .. "}", innervalue)
-          end
-        end
-      end
-    end
-  end
-
-  return path
+  return SettingsUI.substitute_path(path, vars)
 end
 
 ---@param target string
 ---@return string
 function cmake.get_launch_path(target)
-  local config = current_config()
-  local model = config:get_code_model_info()[target]
-  local result = config:get_launch_target_from_info(model)
-  local target_path = result.data
-
-  local launch_path = vim.fn.fnamemodify(target_path, ":h")
-
-  if config.base_settings.working_dir and type(config.base_settings.working_dir) == "string" then
-    launch_path =
-      cmake.substitute_path(config.base_settings.working_dir, cmake.get_target_vars(target))
-  end
-
-  if
-    config.target_settings[target]
-    and config.target_settings[target].working_dir
-    and type(config.target_settings[target].working_dir) == "string"
-  then
-    launch_path = config.target_settings[target].working_dir
-    launch_path = cmake.substitute_path(launch_path, cmake.get_target_vars(target))
-  end
-
-  return launch_path
+  return SettingsUI.get_launch_path(project_context, cmake, target)
 end
 
 ---@class cmake.RunOpts:cmake.CommandOpts
@@ -235,583 +178,64 @@ end
 
 ---@param callback? fun(result: cmake.Result)
 function cmake.select_build_type(callback)
-  callback = type(callback) == "function" and callback
-    or function(result)
-      if result:is_ok() then
-        cmake.generate({ bang = false, fargs = {} }, nil)
-      end
-    end
-  if check_active_job_and_notify(callback) then
-    return
-  end
-
-  if get_cmake_configuration_or_notify(callback) == nil then
-    return
-  end
-
-  local config = current_config()
-  local _, types = variants.get(const.cmake_variants_message, config.cwd)
-  -- Put selected build type first
-  for idx, type in ipairs(types) do
-    if type == config.build_type then
-      table.insert(types, 1, table.remove(types, idx))
-      break
-    end
-  end
-
-  local project = project_context:snapshot()
-  vim.ui.select(
-    types,
-    {
-      prompt = "Select build type",
-      format_item = function(item)
-        return item.short .. item.long
-      end,
-    },
-    vim.schedule_wrap(function(build_type)
-      if not continue_in_project(project, callback) then
-        return
-      end
-      if not build_type then
-        callback(Result:new_error(Types.NOT_SELECT_BUILD_TYPE, "No build type selected: cancelled"))
-        return
-      end
-      config.build_type = build_type.short
-      config.variant = build_type.kv
-      callback(Result:new(Types.SUCCESS, nil, nil))
-    end)
-  )
+  return Pickers.select_build_type(project_context, cmake, current_context, callback)
 end
 
 ---@param callback? fun(result: cmake.Result)
 function cmake.select_kit(callback)
-  callback = type(callback) == "function" and callback
-    or function(result)
-      if result:is_ok() then
-        cmake.generate({ bang = false, fargs = {} }, nil)
-      end
-    end
-  if check_active_job_and_notify(callback) then
-    return
-  end
-
-  if get_cmake_configuration_or_notify(callback) == nil then
-    return
-  end
-
-  local config = current_config()
-  local cmake_kits = kits.get(const.cmake_kits_path, config.cwd)
-  if cmake_kits then
-    -- Put selected kit first
-    for idx, kit in ipairs(cmake_kits) do
-      if kit == config.kit then
-        table.insert(cmake_kits, 1, table.remove(cmake_kits, idx))
-        break
-      end
-    end
-
-    local project = project_context:snapshot()
-    vim.ui.select(
-      cmake_kits,
-      { prompt = "Select cmake kits" },
-      vim.schedule_wrap(function(kit)
-        if not continue_in_project(project, callback) then
-          return
-        end
-        if not kit then
-          callback(Result:new_error(Types.NOT_SELECT_KIT, "No kit selected: cancelled"))
-          return
-        end
-        if config.kit ~= kit then
-          config.kit = kit
-        end
-        callback(Result:new(Types.SUCCESS, nil, nil))
-      end)
-    )
-  else
-    callback(Result:new_error(Types.CANNOT_FIND_CMAKE_KITS, "Cannot find CMakeKits file"))
-    log.error("Cannot find CMakeKits.[json|yaml] at Root (" .. config.cwd .. ")!!")
-  end
+  return Pickers.select_kit(project_context, cmake, current_context, callback)
 end
 
 ---@param callback? fun(result: cmake.Result)
 function cmake.select_configure_preset(callback)
-  callback = type(callback) == "function" and callback
-    or function(result)
-      if result:is_ok() then
-        cmake.generate({ bang = false, fargs = {} }, nil)
-      end
-    end
-  if check_active_job_and_notify(callback) then
-    return
-  end
-
-  if get_cmake_configuration_or_notify(callback) == nil then
-    return
-  end
-
-  local config = current_config()
-  -- if exists presets
-  if Presets.exists(config.cwd) then
-    local presets = Presets:parse(config.cwd)
-    local configure_preset_names = presets:get_configure_preset_names()
-    local format_preset_name = function(p_name)
-      local p = presets:get_configure_preset(p_name)
-      return p.displayName or p.name
-    end
-    local project = project_context:snapshot()
-    vim.ui.select(
-      configure_preset_names,
-      {
-        prompt = "Select cmake configure presets",
-        format_item = format_preset_name,
-      },
-      vim.schedule_wrap(function(choice)
-        if not continue_in_project(project, callback) then
-          return
-        end
-        if not choice then
-          callback(Result:new_error(Types.NOT_SELECT_PRESET, "No configure preset selected"))
-          return
-        end
-        if config.configure_preset ~= choice then
-          config.configure_preset = choice
-          config.build_type = presets:get_configure_preset(choice):get_build_type()
-        end
-        callback(Result:new(Types.SUCCESS, nil, nil))
-      end)
-    )
-  else
-    callback(
-      Result:new_error(Types.CANNOT_FIND_PRESETS_FILE, "Cannot find CMake[User]Presets file")
-    )
-    log.error("Cannot find CMake[User]Presets.json at Root (" .. config.cwd .. ") !!")
-  end
+  return Pickers.select_configure_preset(project_context, cmake, current_context, callback)
 end
 
 ---@param callback? fun(result: cmake.Result)
 function cmake.select_test_preset(callback)
-  callback = type(callback) == "function" and callback
-    or function(result)
-      if result:is_ok() then
-        cmake.generate({ bang = false, fargs = {} }, nil)
-      end
-    end
-  if check_active_job_and_notify(callback) then
-    return
-  end
-
-  if get_cmake_configuration_or_notify(callback) == nil then
-    return
-  end
-
-  local config = current_config()
-  -- if exists presets
-  if Presets.exists(config.cwd) then
-    local presets = Presets:parse(config.cwd)
-    local test_preset_names = presets:get_test_preset_names()
-    local format_preset_name = function(p_name)
-      local p = presets:get_test_preset(p_name)
-      return p.displayName or p.name
-    end
-    local project = project_context:snapshot()
-    vim.ui.select(
-      test_preset_names,
-      {
-        prompt = "Select cmake test preset",
-        format_item = format_preset_name,
-      },
-      vim.schedule_wrap(function(choice)
-        if not continue_in_project(project, callback) then
-          return
-        end
-        if not choice then
-          callback(Result:new_error(Types.NOT_SELECT_PRESET, "No test preset selected"))
-          return
-        end
-        if config.test_preset ~= choice then
-          config.test_preset = choice
-        end
-        callback(Result:new(Types.SUCCESS, nil, nil))
-      end)
-    )
-  else
-    callback(
-      Result:new_error(Types.CANNOT_FIND_PRESETS_FILE, "Cannot find CMake[User]Presets file")
-    )
-    log.error("Cannot find CMake[User]Presets.json at Root (" .. config.cwd .. ") !!")
-  end
+  return Pickers.select_test_preset(project_context, cmake, current_context, callback)
 end
 
 ---@param callback? fun(result: cmake.Result)
 function cmake.select_build_preset(callback)
-  callback = type(callback) == "function" and callback
-    or function(result)
-      if result:is_ok() then
-        cmake.generate({ bang = false, fargs = {} }, nil)
-      end
-    end
-  if check_active_job_and_notify(callback) then
-    return
-  end
-
-  if get_cmake_configuration_or_notify(callback) == nil then
-    return
-  end
-
-  local config = current_config()
-  -- if exists presets
-  if Presets.exists(config.cwd) then
-    local presets = Presets:parse(config.cwd)
-    local build_preset_names =
-      presets:get_build_preset_names({ include_disabled = config:show_disabled_build_presets() })
-    local format_preset_name = function(p_name)
-      local p = presets:get_build_preset(p_name)
-      return p.displayName or p.name
-    end
-    local project = project_context:snapshot()
-    vim.ui.select(
-      build_preset_names,
-      { prompt = "Select cmake build presets", format_item = format_preset_name },
-      vim.schedule_wrap(function(choice)
-        if not continue_in_project(project, callback) then
-          return
-        end
-        if not choice then
-          callback(Result:new_error(Types.NOT_SELECT_PRESET, "No build preset selected"))
-          return
-        end
-
-        if config.build_preset ~= choice then
-          config.build_preset = choice
-
-          local build_preset = presets:get_build_preset(choice)
-
-          if build_preset and build_preset:is_valid() then
-            config:update_build_target()
-
-            local associated_configure_preset =
-              presets:get_configure_preset(build_preset.configurePreset, { include_hidden = true })
-            local associated_configure_preset_name = associated_configure_preset
-                and associated_configure_preset.name
-              or nil
-
-            if
-              associated_configure_preset_name
-              and config.configure_preset ~= associated_configure_preset_name
-            then
-              config.configure_preset = associated_configure_preset_name
-            end
-          end
-        end
-
-        callback(Result:new(Types.SUCCESS, nil, nil))
-      end)
-    )
-  else
-    callback(
-      Result:new_error(Types.CANNOT_FIND_PRESETS_FILE, "Cannot find CMake[User]Presets file")
-    )
-    log.error("Cannot find CMake[User]Presets.json at Root (" .. config.cwd .. ")!!")
-  end
+  return Pickers.select_build_preset(project_context, cmake, current_context, callback)
 end
 
 ---@param regenerate boolean
 ---@param callback? fun(result: cmake.Result)
 function cmake.select_build_target(regenerate, callback)
-  local config = current_config()
-  callback = type(callback) == "function" and callback or function(_) end
-  local project = project_context:snapshot()
-  if not (config:has_build_directory()) then
-    -- configure it
-    return cmake.generate({ bang = false, fargs = {} }, function(result)
-      if not continue_in_project(project, callback, result) then
-        return
-      end
-      if result:is_ok() then
-        cmake.select_build_target(true, callback)
-      else
-        callback(result)
-      end
-    end)
-  end
-
-  local targets_res = config:build_targets()
-
-  if targets_res.code ~= Types.SUCCESS then
-    -- try again
-    if not regenerate then
-      callback(targets_res)
-      return
-    else
-      return cmake.generate({ bang = true, fargs = {} }, function(result)
-        if not continue_in_project(project, callback, result) then
-          return
-        end
-        if result:is_ok() then
-          cmake.select_build_target(false, callback)
-        else
-          callback(result)
-        end
-      end)
-    end
-  end
-  local targets, display_targets = targets_res.data.targets, targets_res.data.display_targets
-  vim.ui.select(
-    display_targets,
-    { prompt = "Select build target" },
-    vim.schedule_wrap(function(_, idx)
-      if not continue_in_project(project, callback) then
-        return
-      end
-      if not idx then
-        callback(Result:new_error(Types.NOT_SELECT_BUILD_TARGET, "No target selected: cancelled"))
-        return
-      end
-      config.build_target = { targets[idx] }
-      callback(Result:new(Types.SUCCESS, config.build_target, nil))
-    end)
-  )
+  return Pickers.select_build_target(project_context, cmake, current_context, regenerate, callback)
 end
 
 ---@param callback? fun(result: cmake.Result)
 function cmake.get_cmake_launch_targets(callback)
-  local config = current_config()
-  callback = type(callback) == "function" and callback or function() end
-  local project = project_context:snapshot()
-  if not (config:has_build_directory()) then
-    -- configure it
-    return cmake.generate({ bang = false, fargs = {} }, function(result)
-      if not continue_in_project(project, callback, result) then
-        return
-      end
-      if result:is_ok() then
-        cmake.get_cmake_launch_targets(callback)
-      else
-        callback(result)
-      end
-    end)
-  end
-
-  callback(config:launch_targets())
+  return Pickers.get_cmake_launch_targets(project_context, cmake, current_context, callback)
 end
 
 ---@param regenerate boolean
 ---@param callback? fun(result: cmake.Result)
 function cmake.select_launch_target(regenerate, callback)
-  local config = current_config()
-  callback = type(callback) == "function" and callback or function(_) end
-  local project = project_context:snapshot()
-  if not (config:has_build_directory()) then
-    -- configure it
-    return cmake.generate({ bang = false, fargs = {} }, function(result)
-      if not continue_in_project(project, callback, result) then
-        return
-      end
-      if result:is_ok() then
-        cmake.select_launch_target(true, callback)
-      else
-        callback(result)
-      end
-    end)
-  end
-
-  local targets_res = config:launch_targets()
-
-  if targets_res.code ~= Types.SUCCESS then
-    -- try again
-    if not regenerate then
-      callback(targets_res)
-      return
-    else
-      return cmake.generate({ bang = true, fargs = {} }, function(result)
-        if not continue_in_project(project, callback, result) then
-          return
-        end
-        if result:is_ok() then
-          cmake.select_launch_target(false, callback)
-        else
-          callback(result)
-        end
-      end)
-    end
-  end
-  local targets, display_targets = targets_res.data.targets, targets_res.data.display_targets
-
-  vim.ui.select(
-    display_targets,
-    { prompt = "Select launch target" },
-    vim.schedule_wrap(function(_, idx)
-      if not continue_in_project(project, callback) then
-        return
-      end
-      if not idx then
-        callback(Result:new_error(Types.NOT_SELECT_LAUNCH_TARGET, "No target selected: cancelled"))
-        return
-      end
-      config.launch_target = targets[idx]
-      callback(Result:new(Types.SUCCESS, config.launch_target, nil))
-    end)
-  )
+  return Pickers.select_launch_target(project_context, cmake, current_context, regenerate, callback)
 end
 
 ---@return cmake.BaseVars
 function cmake.get_base_vars()
-  ---@class cmake.BaseVars
-  local vars = { dir = {} }
-
-  vars.dir.build = current_config():build_directory_path() .. "/"
-  vars.dir.binary = "${dir.binary}"
-  return vars
-end
-
----@param str string
----@return boolean ok
----@return table? value
-local function convert_to_table(str)
-  -- do a roundtrip. this should remove unsupported stuff like function() which vim.inspect cannot convert
-  local fn = loadstring(str)
-  if not fn then
-    return false
-  end
-  setfenv(fn, {})
-
-  local ok, value = pcall(fn)
-  if not ok then
-    return false
-  end
-
-  local inspect_ok, inspected = pcall(vim.inspect, value)
-  if not inspect_ok then
-    return false
-  end
-
-  local roundtrip = loadstring("return " .. inspected)
-  if not roundtrip then
-    return false
-  end
-  setfenv(roundtrip, {})
-
-  local rt_ok, rt_value = pcall(roundtrip)
-  if not rt_ok then
-    return false
-  end
-
-  return true, rt_value
+  return SettingsUI.get_base_vars(project_context)
 end
 
 ---@param target string
 ---@return cmake.BaseVars?
 function cmake.get_target_vars(target)
-  local config = current_config()
-  local vars = cmake.get_base_vars()
-
-  config:update_build_directory()
-
-  local codemodel = config:get_code_model_info()
-  if not codemodel then
-    return
-  end
-  local model = codemodel[target]
-  if not model then
-    return
-  end
-  local result = config:get_launch_target_from_info(model)
-  if result.code ~= Types.SUCCESS then
-    return
-  end
-  vars.dir.binary = utils.get_path(result.data)
-  return vars
+  return SettingsUI.get_target_vars(project_context, target)
 end
 
 function cmake.settings()
-  local config = current_config()
-  if utils.has_active_job(config.runner, config.executor) then
-    return
-  end
-
-  local result = utils.get_cmake_configuration(config.cwd)
-  if result.code ~= Types.SUCCESS then
-    return log.error(result.message)
-  end
-
-  if not window.is_open() then
-    local prev_build_dir = config.base_settings.build_dir
-    local content = "local vars = " .. vim.inspect(cmake.get_base_vars())
-    content = content .. "\nreturn " .. vim.inspect(config.base_settings)
-
-    window.set_content(content)
-    window.title = "CMake-Tools base settings"
-    window.on_save = function(str)
-      local ok, val = convert_to_table(str)
-      if ok then
-        config.base_settings = val
-      end
-    end
-
-    window.on_exit = function(str)
-      local ok, val = convert_to_table(str)
-      if ok then
-        config.base_settings = val
-        if prev_build_dir ~= config.base_settings.build_dir then
-          cmake.select_build_dir({ args = config.base_settings.build_dir })
-        end
-      end
-    end
-    window.open()
-  end
+  return SettingsUI.settings(project_context, cmake)
 end
 
 ---@param opt vim.api.keyset.create_user_command.command_args
 function cmake.target_settings(opt)
-  local config = current_config()
-  if utils.has_active_job(config.runner, config.executor) then
-    return
-  end
-
-  local result = utils.get_cmake_configuration(config.cwd)
-  if result.code ~= Types.SUCCESS then
-    return log.error(result.message)
-  end
-
-  local target = opt.fargs[1] or cmake.get_launch_target()
-
-  if target == nil then
-    log.warn("No launch target selected!")
-    return
-  end
-
-  if not window.is_open() then
-    if not config.target_settings[target] then
-      config.target_settings[target] = {}
-    end
-
-    -- insert missing fields
-    config.target_settings[target] = vim.tbl_deep_extend("keep", config.target_settings[target], {
-      args = {},
-      inherit_base_environment = true,
-      env = {},
-    })
-    local target_vars = cmake.get_target_vars(target)
-    if not target_vars then
-      log.info("Target has not been configured!")
-      return
-    end
-
-    local content = "local vars = " .. vim.inspect(target_vars)
-    content = content .. "\nreturn " .. vim.inspect(config.target_settings[target])
-
-    window.set_content(content)
-    window.title = "CMake-Tools settings for " .. target
-    window.on_exit = nil
-    window.on_save = function(str)
-      local ok, val = convert_to_table(str)
-      if ok then
-        config.target_settings[target] = val
-      end
-    end
-    window.open()
-  end
+  return SettingsUI.target_settings(project_context, cmake, opt)
 end
 
 ---@param opt vim.api.keyset.create_user_command.command_args
@@ -822,79 +246,12 @@ end
 
 ---@param opt cmake.RunOpts
 function cmake.run_current_file(opt)
-  local config = current_config()
-  local targets = {}
-  local display_targets = {}
-  local file = vim.fn.expand("%:p")
-  local all_targets = config:launch_targets_with_sources()
-  if not all_targets:is_ok() then
-    return log.error(all_targets.message)
-  end
-  for _, target in ipairs(all_targets.data["sources"]) do
-    if target.path:gsub("\\", "/"):lower() == file:gsub("\\", "/"):lower() then
-      table.insert(targets, target.name)
-      table.insert(display_targets, target.display_name)
-    end
-  end
-  if #targets == 0 then
-    return log.error("Current file is not belong to any executable.")
-  end
-
-  opt = opt or {}
-  opt.args, opt.fargs = opt.fargs, nil
-  if #targets == 1 then
-    opt.target = targets[1]
-    return cmake.run(opt)
-  else
-    local project = project_context:snapshot()
-    vim.ui.select(
-      display_targets,
-      { prompt = "Select launch target" },
-      vim.schedule_wrap(function(_, idx)
-        if not idx or not project_context:is_current(project) then
-          return
-        end
-        opt.target = targets[idx]
-        return cmake.run(opt)
-      end)
-    )
-  end
+  return Pickers.run_current_file(project_context, cmake, current_context, opt)
 end
 
 ---@param opt vim.api.keyset.create_user_command.command_args
 function cmake.build_current_file(opt)
-  local config = current_config()
-  local targets = {}
-  local display_targets = {}
-  local file = vim.fn.expand("%:p")
-  local all_targets = config:build_targets_with_sources()
-  if not all_targets:is_ok() then
-    return log.error(all_targets.message)
-  end
-  for _, target in ipairs(all_targets.data["sources"]) do
-    if target.path:gsub("\\", "/"):lower() == file:gsub("\\", "/"):lower() then
-      table.insert(targets, target.name)
-      table.insert(display_targets, target.display_name)
-    end
-  end
-  if #targets == 0 then
-    return log.error("Current file is not belong to any library.")
-  end
-  if #targets == 1 then
-    return cmake.build({ target = targets[1], args = opt.fargs })
-  else
-    local project = project_context:snapshot()
-    vim.ui.select(
-      display_targets,
-      { prompt = "Select build target" },
-      vim.schedule_wrap(function(_, idx)
-        if not idx or not project_context:is_current(project) then
-          return
-        end
-        return cmake.build({ target = targets[idx], args = opt.fargs })
-      end)
-    )
-  end
+  return Pickers.build_current_file(project_context, cmake, current_context, opt)
 end
 
 --[[ Getters ]]
@@ -1053,68 +410,12 @@ end
 
 ---@param cwd_path vim.api.keyset.create_user_command.command_args
 function cmake.select_cwd(cwd_path)
-  local config = current_config()
-  if cwd_path.args == "" then
-    local project = project_context:snapshot()
-    vim.ui.input(
-      {
-        prompt = "The directory where the main CMakeLists.txt is located: \n",
-        default = config.cwd,
-        completion = "dir",
-      },
-      vim.schedule_wrap(function(input)
-        if not input or not project_context:is_current(project) then
-          return
-        end
-        --local new_path = Path:new(input)
-        --if new_path:is_dir() then
-        project_context:invalidate()
-        config.cwd = vim.fn.resolve(input)
-        cmake.register_autocmd()
-        cmake.register_autocmd_provided_by_users()
-        cmake.register_scratch_buffer(config.executor.name, config.runner.name)
-        --	end
-        cmake.generate({ bang = false, fargs = {} }, nil)
-      end)
-    )
-  elseif cwd_path.args then
-    project_context:invalidate()
-    config.cwd = vim.fn.resolve(cwd_path.args)
-    cmake.register_autocmd()
-    cmake.register_autocmd_provided_by_users()
-    cmake.register_scratch_buffer(config.executor.name, config.runner.name)
-    cmake.generate({ bang = false, fargs = {} }, nil)
-  end
+  return Pickers.select_cwd(project_context, cmake, current_context, cwd_path)
 end
 
 ---@param cwd_path vim.api.keyset.create_user_command.command_args|{ args: string }
 function cmake.select_build_dir(cwd_path)
-  local config = current_config()
-  if cwd_path.args == "" then
-    local project = project_context:snapshot()
-    vim.ui.input(
-      {
-        prompt = "The directory where the build files should locate: \n",
-        default = config:no_expand_build_directory_path(),
-        completion = "dir",
-      },
-      vim.schedule_wrap(function(input)
-        if not input or not project_context:is_current(project) then
-          return
-        end
-        --local new_path = Path:new(input)
-        --if new_path:is_dir() then
-        project_context:invalidate()
-        config:update_build_dir(vim.fn.resolve(input), vim.fn.resolve(input))
-        --	end
-        cmake.generate({ bang = false, fargs = {} }, nil)
-      end)
-    )
-  elseif cwd_path.args then
-    project_context:invalidate()
-    config:update_build_dir(vim.fn.resolve(cwd_path.args), vim.fn.resolve(cwd_path.args))
-    cmake.generate({ bang = false, fargs = {} }, nil)
-  end
+  return Pickers.select_build_dir(project_context, cmake, current_context, cwd_path)
 end
 
 function cmake.create_regenerate_on_save_autocmd()
@@ -1136,7 +437,7 @@ function cmake.register_scratch_buffer(executor, runner)
 end
 
 function cmake.register_dap_function()
-  -- Debug execuable targets
+  -- Debug executable targets
   ---@param opt cmake.CommandOpts
   ---@param callback? fun(result: cmake.Result)
   function cmake.debug(opt, callback)
@@ -1151,38 +452,7 @@ function cmake.register_dap_function()
 
   ---@param opt vim.api.keyset.create_user_command.command_args
   function cmake.debug_current_file(opt)
-    local config = current_config()
-    local targets = {}
-    local display_targets = {}
-    local file = vim.fn.expand("%:p")
-    local all_targets = config:launch_targets_with_sources()
-    if not all_targets:is_ok() then
-      return log.error(all_targets.message)
-    end
-    for _, target in ipairs(all_targets.data["sources"]) do
-      if target.path:gsub("\\", "/"):lower() == file:gsub("\\", "/"):lower() then
-        table.insert(targets, target.name)
-        table.insert(display_targets, target.display_name)
-      end
-    end
-    if #targets == 0 then
-      return log.error("Current file is not belong to any executable.")
-    end
-    if #targets == 1 then
-      return cmake.debug({ target = targets[1], args = opt.fargs })
-    else
-      local project = project_context:snapshot()
-      vim.ui.select(
-        display_targets,
-        { prompt = "Select launch target" },
-        vim.schedule_wrap(function(_, idx)
-          if not idx or not project_context:is_current(project) then
-            return
-          end
-          return cmake.debug({ target = targets[idx], args = opt.fargs })
-        end)
-      )
-    end
+    return Pickers.debug_current_file(project_context, cmake, current_context, opt)
   end
 
   --- CMake debug
@@ -1223,49 +493,7 @@ function cmake.register_telescope_function()
 
     ---@param opt vim.api.keyset.create_user_command.command_args
     function cmake.show_target_files(opt)
-      local config = current_config()
-      -- if no target was supplied, query via ui select
-      if opt.fargs[1] == nil then
-        if utils.has_active_job(config.runner, config.executor) then
-          return
-        end
-
-        local project = project_context:snapshot()
-        if not (config:has_build_directory()) then
-          -- configure it
-          return cmake.generate({ bang = false, fargs = {} }, function(result)
-            if result:is_ok() and project_context:is_current(project) then
-              cmake.show_target_files(opt)
-            end
-          end)
-        end
-
-        local targets_res = config:build_targets()
-        if not targets_res:is_ok() then
-          return
-        end
-        local targets, display_targets = targets_res.data.targets, targets_res.data.display_targets
-
-        for idx, v in ipairs(targets) do
-          if v == "all" then -- this default target does not exist in the code model
-            table.remove(targets, idx)
-            table.remove(display_targets, idx)
-          end
-        end
-
-        vim.ui.select(
-          display_targets,
-          { prompt = "Select target to inspect" },
-          vim.schedule_wrap(function(_, idx)
-            if not idx or not project_context:is_current(project) then
-              return
-            end
-            file_picker.show_target_files(targets[idx])
-          end)
-        )
-      else
-        file_picker.show_target_files(opt.fargs[1])
-      end
+      return Pickers.show_target_files(project_context, cmake, current_context, opt)
     end
 
     --- CMake show files

@@ -8,7 +8,7 @@ regression matrix before changing release status.
 
 | Stage | Implementation status | Remaining acceptance |
 | --- | --- | --- |
-| 01 CI/baseline | Pinned test dependencies, isolated suites, timeout, aggregate gate, Windows terminal original reproduction now green | Latest HEAD all validation jobs and aggregate green |
+| 01 CI/baseline | Zero-dependency built-in runner (`tests/runner.lua`), isolated suites, timeout, aggregate gate, Neovim 0.10.4 minimum probe | Latest HEAD all validation jobs and aggregate green |
 | 02 ProjectContext | Explicit project identity/revision and guarded core async continuations | Additional A-to-B-to-A/current-file/picker coverage |
 | 03 Process | Shared dispatch, once-only completion, role ownership, startup error/terminal destruction handling | Adapter-specific async cancellation and truthful internal Vimux submission distinction |
 | 04 File API | Reader/target model extraction, target/index validation, absolute paths and cache invalidation | More malformed shapes, generated-source and external-regeneration platform edge cases |
@@ -16,7 +16,7 @@ regression matrix before changing release status.
 | 06 Editor | Autocmd ownership, stale save/scratch guards, compile database/LSP extraction | Telescope/current-file edge cases, lazy manager and real repeated registration permutations |
 | 07 Session | Versioned JSON, atomic replacement, legacy compatibility, initial field validation | Failed rename, deep schema validation, migration round-trip and unknown-version write policy |
 | 08 Shell/FS/env | Literal POSIX argv, per-process terminal completion files, closed terminal handling, CMD fallback | PowerShell and shell-alias parity, full Windows/Unicode/quote/env matrix |
-| 09 Performance | Optional adapter lazy imports; cache revision and real model benchmark | Broader cold startup and cross-machine/project measurements |
+| 09 Performance | Lazy command registration (`plugin/cmake-tools.lua`), optional adapter lazy imports; O(1) source hint index, cache revision and real model benchmark | Broader cold startup and cross-machine/project measurements |
 | 10 Release review | This checklist and migration docs | Maintainer review, latest full CI, outstanding contracts or explicitly reviewed exceptions |
 
 ## Verified evidence
@@ -59,7 +59,7 @@ Windows PowerShell with CMake, Ninja, Neovim and pinned Plenary available:
 
 Use the workflow's remaining jobs for ARM, native/legacy LSP, minimum
 version and complete Windows coverage. The minimum-version probe covers
-initialization and database copy, not all commands on Neovim 0.7.
+initialization and database copy on Neovim 0.10.4.
 
 ## Maintainer smoke review
 

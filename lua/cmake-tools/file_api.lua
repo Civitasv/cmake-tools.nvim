@@ -1,15 +1,33 @@
 -- CMake File API filesystem and JSON boundary.
-local Path = require("plenary.path")
-local scandir = require("plenary.scandir")
+local Path = require("cmake-tools.fs_path")
 local Result = require("cmake-tools.result")
 local Types = require("cmake-tools.types")
 
 local M = {}
 
+local function scan_dir(directory, pattern)
+  local results = {}
+  local handle = vim.uv.fs_scandir(directory)
+  if not handle then
+    return results
+  end
+  while true do
+    local name = vim.uv.fs_scandir_next(handle)
+    if not name then
+      break
+    end
+    if name:match(pattern) then
+      table.insert(results, (Path:new(directory) / name).filename)
+    end
+  end
+  table.sort(results)
+  return results
+end
+
 --- CMake publishes new reply/index filenames on regeneration. A directory
 --- timestamp avoids scanning or decoding the whole model on each cursor move.
 function M.revision(reply_directory)
-  local stat = vim.loop.fs_stat(Path:new(reply_directory).filename)
+  local stat = vim.uv.fs_stat(Path:new(reply_directory).filename)
   if not stat then
     return nil
   end
@@ -69,8 +87,7 @@ local function read_reference(directory, entry)
 end
 
 local function find_reply(directory, kind, version)
-  local indexes = scandir.scan_dir(directory.filename, { search_pattern = "index-.*%.json$" })
-  table.sort(indexes)
+  local indexes = scan_dir(directory.filename, "^index%-.*%.json$")
   if #indexes > 0 then
     local index = read_reply(indexes[#indexes])
     if not index or type(index.reply) ~= "table" then
@@ -78,8 +95,7 @@ local function find_reply(directory, kind, version)
     end
     return read_reference(directory, index.reply[kind .. "-v" .. version])
   end
-  local files = scandir.scan_dir(directory.filename, { search_pattern = kind .. "*" })
-  table.sort(files)
+  local files = scan_dir(directory.filename, "^" .. kind)
   return files[1] and read_reply(files[1])
 end
 

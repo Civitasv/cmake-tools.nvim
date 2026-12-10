@@ -20,7 +20,7 @@ end
 ---@return cmake.ProjectContext
 function Project.new(settings)
   local config = Config:new(settings)
-  local editor_cwd = vim.loop.cwd()
+  local editor_cwd = vim.uv.cwd()
   return setmetatable({
     settings = settings,
     editor_cwd = editor_cwd,

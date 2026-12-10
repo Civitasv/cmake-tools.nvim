@@ -8,7 +8,7 @@ local environment = require("cmake-tools.environment")
 local Presets = require("cmake-tools.presets")
 local variants = require("cmake-tools.variants")
 local kits = require("cmake-tools.kits")
-local Path = require("plenary.path")
+local Path = require("cmake-tools.fs_path")
 local ctest = require("cmake-tools.test.ctest")
 
 local M = {}

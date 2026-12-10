@@ -126,4 +126,12 @@ describe("public CMake integration surface", function()
       end
     end
   end)
+
+  it("loads zero plenary modules during plugin initialization", function()
+    local cmake = require("cmake-tools")
+    cmake.setup({ cmake_regenerate_on_save = false, cmake_virtual_text_support = false })
+    for name in pairs(package.loaded) do
+      assert.is_nil(name:match("^plenary"), "Unexpected plenary dependency loaded: " .. name)
+    end
+  end)
 end)

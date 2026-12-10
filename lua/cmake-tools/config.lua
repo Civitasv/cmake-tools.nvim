@@ -1,4 +1,4 @@
-local Path = require("plenary.path")
+local Path = require("cmake-tools.fs_path")
 local FileAPI = require("cmake-tools.file_api")
 local TargetModel = require("cmake-tools.target_model")
 local Result = require("cmake-tools.result")
@@ -56,7 +56,7 @@ function Config:new(const)
     }, -- general config
     target_settings = {}, -- target specific config
     env_script = " ",
-    cwd = vim.loop.cwd(),
+    cwd = vim.uv.cwd(),
   }
   setmetatable(obj, Config)
 

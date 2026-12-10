@@ -16,5 +16,7 @@ checkout akinsho/toggleterm.nvim 9a88eae817ef395952e08650b3283726786fb5fb toggle
 checkout stevearc/overseer.nvim 0c2e3e4d78ef2a816a994389146ffcdeebb8938c overseer.nvim
 checkout preservim/vimux d6cb7f63a8bb428ffc27060b7f83c77fb115589c vimux
 checkout nvim-telescope/telescope.nvim 1e1bab730218eaf97fce743be3f56e51075928ac telescope.nvim
+# Transitive dependency of pinned telescope.nvim (not used by cmake-tools itself).
+checkout nvim-lua/plenary.nvim 74b06c6c75e4eeb3108ec01852001636d85a932b plenary.nvim
 checkout mfussenegger/nvim-dap cfa2d58f4537aca6ca83e2de1a0d9f1491121264 nvim-dap
 checkout rcarriga/nvim-notify 8701bece920b38ea289b457f902e2ad184131a5d nvim-notify

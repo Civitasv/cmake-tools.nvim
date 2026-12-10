@@ -1,5 +1,6 @@
 local root = vim.fn.getcwd()
 for _, name in ipairs({
+  "plenary.nvim", -- transitive dependency of pinned telescope.nvim
   "toggleterm.nvim",
   "overseer.nvim",
   "vimux",

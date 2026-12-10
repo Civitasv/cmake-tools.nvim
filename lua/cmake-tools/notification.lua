@@ -37,7 +37,7 @@ function Notification:new(type)
   instance.closed = true
   instance.enabled = get_notify() ~= nil and config[type] ~= nil and config[type].enabled or false
 
-  instance.spinnerTimer = (vim.uv or vim.loop).new_timer()
+  instance.spinnerTimer = vim.uv.new_timer()
 
   return instance
 end

@@ -12,8 +12,7 @@ The goal of this plugin is to offer a comprehensive, convenient, and powerful wo
 
 ## :sparkles: Installation
 
-- Require Neovim (>=0.7).
-- Require [plenary](https://github.com/nvim-lua/plenary.nvim).
+- Require Neovim (>=0.10). Zero required external Lua plugin dependencies.
 - Allow integerating with [overseer](https://github.com/stevearc/overseer.nvim), optional, if you want this feature, please install it firstly.
 - Allow integerating with [toggleterm](https://github.com/akinsho/toggleterm.nvim), optional, if you want this feature, please install it firstly.
 - Install it like any other Neovim plugin.
@@ -187,7 +186,7 @@ Generally, the default is enough.
 
 If you want to implement a missing feature, [consider making a PR](./docs/contribute.md).
 
-Optionally you can even add tests. We use [plenary test harness](https://github.com/nvim-lua/plenary.nvim#plenarytest_harness), as taken from [neotest-rust](https://github.com/rouge8/neotest-rust).
+Optionally you can even add tests. We use the built-in zero-dependency test runner in `tests/runner.lua`.
 The tests run from inside a neovim instance, so `vim` and such are available.
 
 ## LICENCE
@@ -198,4 +197,3 @@ The tests run from inside a neovim instance, so `vim` and such are available.
 
 1. [vscode-cmake-tools](https://github.com/microsoft/vscode-cmake-tools) is an amazing plugin for CMake-based project in Visual Studio Code, [MIT LICENSE](https://github.com/microsoft/vscode-cmake-tools/blob/main/LICENSE.txt).
 2. Inspired by [neovim-cmake](https://github.com/Shatur/neovim-cmake) which is made by [Shatur](https://github.com/Shatur), [GPL-3.0 license](https://github.com/Shatur/neovim-cmake/blob/master/COPYING).
-3. [plenary](https://github.com/nvim-lua/plenary.nvim), [MIT LICENSE](https://github.com/nvim-lua/plenary.nvim/blob/master/LICENSE).

@@ -172,4 +172,91 @@ describe("CMake core behavior", function()
     assert.same({ "-DLOCAL=1" }, result:generate_options())
     assert.same({ "--parallel", "3" }, result:build_options())
   end)
+
+  it("provides native Path operations compatible with build directory and preset macros", function()
+    local Path = require("cmake-tools.fs_path")
+    local base = Path:new(dir)
+    assert.equals(vim.fs.normalize(dir), vim.fs.normalize(tostring(base)))
+    local sub = base / "nested"
+    assert.is_true(sub:mkdir({ parents = true }))
+    assert.is_true(sub:is_dir())
+    assert.is_true(sub:exists())
+    assert.equals(vim.fs.normalize(dir), vim.fs.normalize(sub:parent().filename))
+
+    local file = sub / "sample.txt"
+    assert.is_true(file:touch())
+    assert.is_true(file:is_file())
+    vim.fn.writefile({ "hello" }, file.filename)
+    assert.is_truthy(file:read():find("hello", 1, true))
+    assert.equals(file.filename .. "/extra", file .. "/extra")
+    assert.is_true(file:rm() ~= nil)
+    assert.is_false(file:exists())
+
+    local macro = Path:new("out/${variant:buildType}/../Debug")
+    assert.is_false(macro:is_absolute())
+    local abs = macro:absolute()
+    assert.is_truthy(abs:find("Debug", 1, true))
+    assert.is_nil(abs:find("${variant:buildType}", 1, true))
+  end)
+
+  it("runs native async jobs with line-buffered output, env, cwd and stop", function()
+    local Job = require("cmake-tools.job")
+    local script = dir .. "/job_probe.cmake"
+    vim.fn.writefile({
+      'message(STATUS "OUT:$ENV{JOB_MODE}")',
+      'file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/cwd.txt" "ok")',
+    }, script)
+    local out = {}
+    local exit_code
+    Job.start({
+      command = "cmake",
+      args = { "-P", script },
+      cwd = dir,
+      env = { JOB_MODE = "native" },
+      on_stdout = function(_, line)
+        if line then
+          table.insert(out, line)
+        end
+      end,
+      on_exit = function(_, code)
+        exit_code = code
+      end,
+    })
+    assert.is_true(vim.wait(10000, function()
+      return exit_code ~= nil
+    end, 20))
+    assert.equals(0, exit_code)
+    assert.same({ "ok" }, vim.fn.readfile(dir .. "/cwd.txt"))
+    assert.is_true(vim.tbl_contains(out, "-- OUT:native"))
+
+    local stopped_code
+    local handle = Job.start({
+      command = "cmake",
+      args = { "-E", "sleep", "20" },
+      cwd = dir,
+      on_exit = function(_, code)
+        stopped_code = code
+      end,
+    })
+    assert.is_false(handle.is_shutdown)
+    handle:stop()
+    assert.is_true(vim.wait(5000, function()
+      return stopped_code ~= nil
+    end, 20))
+    assert.is_true(handle.is_shutdown)
+  end)
+
+  it("builds shell commands cleanly across shell helper utilities", function()
+    local shell = require("cmake-tools.shell")
+    local cmd = shell.build_shell_command("cmake", "export A=1", { MODE = "two words" }, {
+      "--build",
+      "a path",
+    }, "/tmp/work dir")
+    assert.is_truthy(cmd:find('"/tmp/work dir"', 1, true))
+    assert.is_truthy(cmd:find("export A=1 &&", 1, true))
+    assert.is_truthy(cmd:find('"a path"', 1, true))
+    if vim.fn.has("win32") == 0 then
+      assert.is_truthy(cmd:find('MODE="two words"', 1, true))
+    end
+  end)
 end)

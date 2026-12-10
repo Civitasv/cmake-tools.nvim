@@ -17,6 +17,13 @@ describe("native terminal execution", function()
 
   after_each(function()
     if terminal.id and vim.api.nvim_buf_is_valid(terminal.id) then
+      local ok, chan = pcall(function()
+        return vim.bo[terminal.id].channel
+      end)
+      if ok and type(chan) == "number" and chan > 0 then
+        pcall(vim.fn.jobstop, chan)
+        vim.wait(20)
+      end
       vim.api.nvim_buf_delete(terminal.id, { force = true })
     end
     terminal.id = nil
@@ -123,6 +130,11 @@ describe("native terminal execution", function()
       local pid = vim.api.nvim_buf_get_var(terminal.id, "terminal_job_pid")
       return #vim.api.nvim_get_proc_children(pid) > 0
     end, 20))
+    local chan = vim.bo[terminal.id].channel
+    if type(chan) == "number" and chan > 0 then
+      pcall(vim.fn.jobstop, chan)
+      vim.wait(20)
+    end
     vim.api.nvim_buf_delete(terminal.id, { force = true })
     assert.is_true(vim.wait(5000, function()
       return code ~= nil

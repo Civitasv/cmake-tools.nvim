@@ -1,4 +1,4 @@
-local Job = require("plenary.job")
+local Job = require("cmake-tools.job")
 local utils = require("cmake-tools.utils")
 
 local ctest = {
@@ -13,38 +13,39 @@ function ctest.list_all_tests(build_dir, preset_name, callback, ctest_command, c
     args = { "--test-dir", build_dir, "--show-only=json-v1" }
   end
 
-  ctest.job = Job:new({
+  local ok, job_or_err = pcall(Job.start, {
     command = ctest_command or "ctest",
     args = args,
     cwd = cwd,
     on_exit = function(j, _, _)
-      vim.schedule(function()
-        local json_data = table.concat(j:result(), "")
-        local ok, result = pcall(vim.json.decode, json_data)
-        if not ok or type(result) ~= "table" or type(result.tests) ~= "table" then
-          callback({})
-          return
-        end
+      local json_data = table.concat(j:result(), "")
+      local decoded, result = pcall(vim.json.decode, json_data)
+      if not decoded or type(result) ~= "table" or type(result.tests) ~= "table" then
+        callback({})
+        return
+      end
 
-        local tests = {}
-        for _, item in ipairs(result.tests) do
-          local labels = {}
-          if item["properties"] then
-            for _, prop in ipairs(item["properties"]) do
-              if prop["name"] == "LABELS" then
-                labels = prop["value"] or {}
-                break
-              end
+      local tests = {}
+      for _, item in ipairs(result.tests) do
+        local labels = {}
+        if item["properties"] then
+          for _, prop in ipairs(item["properties"]) do
+            if prop["name"] == "LABELS" then
+              labels = prop["value"] or {}
+              break
             end
           end
-          table.insert(tests, { name = item["name"], labels = labels })
         end
-        callback(tests)
-      end)
+        table.insert(tests, { name = item["name"], labels = labels })
+      end
+      callback(tests)
     end,
   })
-
-  ctest.job:start()
+  if not ok then
+    callback({})
+    return
+  end
+  ctest.job = job_or_err
 end
 
 --- Collect all labels from test objects with counts
@@ -96,14 +97,10 @@ function ctest.run(ctest_command, env, config, opt, callback)
 end
 
 function ctest.stop()
-  if not ctest.job or ctest.job.is_shut_down then
+  if not ctest.job or ctest.job.is_shutdown then
     return
   end
-  ctest.job:shutdown(1, 9)
-
-  for _, pid in ipairs(vim.api.nvim_get_proc_children(ctest.job.pid)) do
-    vim.loop.kill(pid, 9)
-  end
+  ctest.job:stop()
 end
 
 return ctest

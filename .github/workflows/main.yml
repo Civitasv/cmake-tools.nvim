@@ -75,7 +75,6 @@ jobs:
         run: |
           sudo apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
           sudo apt-get -o Acquire::Retries=3 install -y cmake ninja-build build-essential tmux python3
-          make deps/plenary.nvim
           ./scripts/test-plugin-deps
       - name: Exercise real optional integrations
         run: |
@@ -105,13 +104,6 @@ jobs:
         run: |
           cmake --version
           ninja --version
-          $revision = (Get-Content scripts/plenary-revision).Trim()
-          git init -q deps/plenary.nvim
-          git -C deps/plenary.nvim remote add origin https://github.com/nvim-lua/plenary.nvim.git
-          git -C deps/plenary.nvim fetch --depth 1 origin $revision
-          if ($LASTEXITCODE -ne 0) { throw "Unable to fetch pinned Plenary" }
-          git -C deps/plenary.nvim checkout --detach $revision
-          if ($LASTEXITCODE -ne 0) { throw "Unable to checkout pinned Plenary" }
       - name: Run native Windows regression suites
         shell: pwsh
         run: |
@@ -133,7 +125,6 @@ jobs:
         with:
           version: v0.11.5
           neovim: true
-      - run: make deps/plenary.nvim
       - run: ./scripts/test tests/integration/lsp_refresh.lua
 
   lsp-native:
@@ -146,7 +137,6 @@ jobs:
         with:
           version: stable
           neovim: true
-      - run: make deps/plenary.nvim
       - run: ./scripts/test tests/integration/lsp_native.lua
 
   real-debugger:
@@ -168,22 +158,20 @@ jobs:
           command -v cmake
           command -v ninja
           command -v cc
-          make deps/plenary.nvim
           ./scripts/test-plugin-deps
           gdb --version
       - run: ./scripts/test tests/integration/gdb_debug.lua
 
   minimum-version:
-    name: Documented Neovim 0.7 initialization and database copy
+    name: Documented Neovim 0.10 initialization and database copy
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: rhysd/action-setup-vim@v1
         with:
-          version: v0.7.2
+          version: v0.10.4
           neovim: true
-      - run: make deps/plenary.nvim
       - run: ./scripts/test tests/integration/minimum_version.lua
       - run: ./scripts/test tests/integration/minimum_version_copy.lua
 
@@ -206,7 +194,6 @@ jobs:
           command -v cmake
           command -v ninja
           command -v arm-linux-gnueabihf-gcc
-          make deps/plenary.nvim
       - run: ./scripts/test tests/integration/cross_toolchain.lua
 
   ci-required:

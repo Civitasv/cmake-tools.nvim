@@ -31,7 +31,7 @@ foreach ($file in $Files) {
         $info.UseShellExecute = $false
         $info.RedirectStandardOutput = $true
         $info.RedirectStandardError = $true
-        foreach ($arg in @('--headless','--noplugin','-i','NONE','-u','tests/minimal_init.vim','-c','lua require("plenary.busted").run(vim.env.CMAKE_TOOLS_TEST_FILE)')) {
+        foreach ($arg in @('--headless','--noplugin','-i','NONE','-u','tests/minimal_init.vim','-c','lua dofile(vim.g.cmake_tools_root .. "/tests/runner.lua").run(vim.env.CMAKE_TOOLS_TEST_FILE)')) {
             $info.ArgumentList.Add($arg)
         }
         $process = [System.Diagnostics.Process]::Start($info)

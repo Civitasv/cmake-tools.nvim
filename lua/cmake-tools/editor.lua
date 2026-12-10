@@ -67,8 +67,7 @@ function M.compile_commands_from_lsp(context, api)
     return
   end
 
-  local get_clients = vim.lsp.get_clients or vim.lsp.get_active_clients
-  for _, client in ipairs(get_clients({ name = const.lsp_type })) do
+  for _, client in ipairs(vim.lsp.get_clients({ name = const.lsp_type })) do
     local root = client.config.root_dir
     if root and root:gsub("\\", "/"):lower() == config.cwd:gsub("\\", "/"):lower() then
       local buffers = vim.lsp.get_buffers_by_client_id(client.id)
@@ -203,7 +202,7 @@ function M.register_autocmd(current_context, api, sync_config)
     group = group,
     callback = function()
       local context = current_context()
-      if not context:switch(vim.loop.cwd()) then
+      if not context:switch(vim.uv.cwd()) then
         return
       end
       if sync_config then

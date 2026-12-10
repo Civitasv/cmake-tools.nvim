@@ -1,5 +1,5 @@
 -- Build target lists and lookup maps from the Config File API reader.
-local Path = require("plenary.path")
+local Path = require("cmake-tools.fs_path")
 local Result = require("cmake-tools.result")
 local Types = require("cmake-tools.types")
 

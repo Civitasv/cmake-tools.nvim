@@ -1,6 +1,20 @@
 local osys = require("cmake-tools.osys")
 local log = require("cmake-tools.log")
 local utils = require("cmake-tools.utils")
+local shell = require("cmake-tools.shell")
+
+local function delete_terminal_buffer(bufnr)
+  if not bufnr or not vim.api.nvim_buf_is_valid(bufnr) then
+    return
+  end
+  local ok, chan = pcall(function()
+    return vim.bo[bufnr].channel
+  end)
+  if ok and type(chan) == "number" and chan > 0 then
+    pcall(vim.fn.jobstop, chan)
+  end
+  pcall(vim.api.nvim_buf_delete, bufnr, { force = true })
+end
 
 ---@class terminal : executor, runner
 local _terminal = {
@@ -266,7 +280,7 @@ function _terminal.create_if_not_exists(term_name, opts)
     if type == "terminal" then
       terminal_already_exists = true
     else
-      vim.api.nvim_buf_delete(term_idx, { force = true })
+      delete_terminal_buffer(term_idx)
     end
   end
 
@@ -498,7 +512,7 @@ function _terminal.get_buffers_with_prefix(prefix)
 end
 
 local get_tmp_dir = function()
-  return vim.fn.stdpath("data") .. "/cmake-tools-tmp/" .. vim.loop.os_getpid()
+  return vim.fn.stdpath("data") .. "/cmake-tools-tmp/" .. vim.uv.os_getpid()
 end
 
 ---@param file_name string name of the file
@@ -530,26 +544,11 @@ local create_lock_file = function()
   create_tmp_file(".lock")
 end
 
-local is_fish_shell = function()
-  local shell = vim.o.shell
-  return string.find(shell, "fish")
-end
-
-local is_cmd = function()
-  return string.find(vim.o.shell, "cmd") ~= nil
-end
-
-local is_power_shell = function()
-  return string.find(vim.o.shell, "powershell") ~= nil
-end
-
-local is_pwsh = function()
-  return string.find(vim.o.shell, "pwsh") ~= nil
-end
-
-local is_windows_shell = function()
-  return (is_pwsh() or is_cmd() or is_power_shell())
-end
+local is_fish_shell = shell.is_fish_shell
+local is_cmd = shell.is_cmd
+local is_power_shell = shell.is_power_shell
+local is_pwsh = shell.is_pwsh
+local is_windows_shell = shell.is_windows_shell
 
 ---creates command that handles all of our post command stuff for on_exit handling
 ---@return string
@@ -823,9 +822,7 @@ function _terminal.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output
       local file = assert(io.open(script, "w"))
       file:write(full_cmd .. "\n")
       file:close()
-      if vim.api.nvim_buf_is_valid(buffer_idx) then
-        vim.api.nvim_buf_delete(buffer_idx, { force = true })
-      end
+      delete_terminal_buffer(buffer_idx)
       buffer_idx = _terminal.new_instance(
         opts.prefix_name .. opts.name,
         opts,
@@ -888,7 +885,7 @@ function _terminal.stop(opts)
   local main_pid = vim.api.nvim_buf_get_var(_terminal.id, "terminal_job_pid")
   local child_procs = vim.api.nvim_get_proc_children(main_pid)
   for _, pid in ipairs(child_procs) do
-    vim.loop.kill(pid, 9)
+    vim.uv.kill(pid, 9)
   end
 end
 
