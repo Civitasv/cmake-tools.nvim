@@ -144,3 +144,6 @@ is a hypothesis, not proof; keep the original Windows terminal test.
 Performance/refresh: c2e99204 / 48580176248 (Linux 0.11.5 job
 149271764492) verified external publication and lazy import Reds.
 Windows closed-stream failure confirmed in 48579852428, job 149270580981.
+
+Windows CMD closed-stream recovery attempt: same existing Windows
+integration contract, no skip or assertion relaxation.

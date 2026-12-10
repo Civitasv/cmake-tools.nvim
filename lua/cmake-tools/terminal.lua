@@ -61,11 +61,22 @@ function _terminal.show(opts)
 end
 
 -- Make a new terminal named term_name
-function _terminal.new_instance(term_name, opts)
+function _terminal.new_instance(term_name, opts, initial_command)
   local buffers_before = vim.api.nvim_list_bufs()
 
   -- Now create the plit
-  vim.cmd(":" .. opts.split_direction .. " " .. opts.split_size .. "sp | :term") -- Creater terminal in a split
+  if initial_command then
+    vim.cmd(":" .. opts.split_direction .. " " .. opts.split_size .. "new")
+    local channel
+    if vim.fn.has("nvim-0.11") == 1 then
+      channel = vim.fn.jobstart(initial_command, { term = true })
+    else
+      channel = vim.fn.termopen(initial_command)
+    end
+    assert(channel > 0, "Cannot start terminal command")
+  else
+    vim.cmd(":" .. opts.split_direction .. " " .. opts.split_size .. "sp | :term")
+  end
   -- local new_name = vim.fn.fnamemodify(term_name, ":t")                           -- Extract only the terminal name and reassign it
   vim.api.nvim_buf_set_name(vim.api.nvim_get_current_buf(), term_name) -- Set the buffer name
   if opts.split_direction == "horizontal" then
@@ -156,20 +167,22 @@ function _terminal.get_buffer_number_from_name(buffer_name)
 end
 
 function _terminal.send_data_to_terminal(buffer_idx, cmd, opts)
-  if not opts or not opts.do_not_add_newline then
-    if osys.iswin32 then
-      cmd = cmd .. " \r\n"
-    elseif osys.ismac then
-      cmd = cmd .. " \n"
-    elseif osys.islinux then
-      cmd = cmd .. " \n"
-    elseif osys.iswsl then
-      --NOTE: Techinically, wsl-2 and linux are detected as linux. We might see a diferrence in wsl-1 vs wsl-2
-      cmd = cmd .. " \n"
+  if cmd ~= nil then
+    if not opts or not opts.do_not_add_newline then
+      if osys.iswin32 then
+        cmd = cmd .. " \r\n"
+      elseif osys.ismac then
+        cmd = cmd .. " \n"
+      elseif osys.islinux then
+        cmd = cmd .. " \n"
+      elseif osys.iswsl then
+        --NOTE: Techinically, wsl-2 and linux are detected as linux. We might see a diferrence in wsl-1 vs wsl-2
+        cmd = cmd .. " \n"
+      end
+    else
+      -- Append a space but NOT the newline, so that the user has a chance to review the command before executing it
+      cmd = cmd .. " "
     end
-  else
-    -- Append a space but NOT the newline, so that the user has a chance to review the command before executing it
-    cmd = cmd .. " "
   end
 
   if opts and opts.win_id ~= -1 then
@@ -227,8 +240,10 @@ function _terminal.send_data_to_terminal(buffer_idx, cmd, opts)
   end)
 
   -- Finally send data to the terminal for execution
-  local chan = vim.api.nvim_buf_get_var(buffer_idx, "terminal_job_id")
-  vim.api.nvim_chan_send(chan, cmd)
+  if cmd ~= nil then
+    local chan = vim.api.nvim_buf_get_var(buffer_idx, "terminal_job_id")
+    vim.api.nvim_chan_send(chan, cmd)
+  end
 end
 
 function _terminal.create_if_not_exists(term_name, opts)
@@ -792,16 +807,54 @@ function _terminal.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output
   vim.fn.delete(get_last_exit_code_file_path())
   create_lock_file()
 
-  -- Send final cmd to terminal
-  _terminal.send_data_to_terminal(buffer_idx, full_cmd, termOpts)
+  -- Normally reuse the interactive shell. If CMD's input stream is already
+  -- closed, no bytes were accepted: start the command with the replacement
+  -- terminal instead. Never retry a command whose input was accepted.
+  local sent, send_error = pcall(_terminal.send_data_to_terminal, buffer_idx, full_cmd, termOpts)
+  local script
+  if not sent then
+    if
+      osys.iswin32
+      and is_cmd()
+      and not opts.do_not_add_newline
+      and tostring(send_error):find("Can't send data to closed stream", 1, true)
+    then
+      script = get_tmp_file_path("command.cmd"):gsub("/", "\\")
+      local file = assert(io.open(script, "w"))
+      file:write(full_cmd .. "\n")
+      file:close()
+      if vim.api.nvim_buf_is_valid(buffer_idx) then
+        vim.api.nvim_buf_delete(buffer_idx, { force = true })
+      end
+      buffer_idx = _terminal.new_instance(
+        opts.prefix_name .. opts.name,
+        opts,
+        { vim.o.shell, "/D", "/V:OFF", "/K", script }
+      )
+      _terminal.id = buffer_idx
+      termOpts.win_id = _terminal.reposition(opts)
+      _terminal.send_data_to_terminal(buffer_idx, nil, termOpts)
+    else
+      vim.fn.delete(get_lock_file_path())
+      error(send_error, 0)
+    end
+  end
+
   local channel = vim.api.nvim_buf_get_var(buffer_idx, "terminal_job_id")
+  local function cleanup()
+    if script then
+      vim.fn.delete(script)
+    end
+  end
   local function poll()
     if not utils.file_exists(get_lock_file_path()) then
+      cleanup()
       _terminal.handle_exit(opts, on_exit, opts.close_on_exit)
       return
     end
     if not vim.api.nvim_buf_is_valid(buffer_idx) or vim.fn.jobwait({ channel }, 0)[1] ~= -1 then
       vim.fn.delete(get_lock_file_path())
+      cleanup()
       if type(on_exit) == "function" then
         on_exit(1)
       end

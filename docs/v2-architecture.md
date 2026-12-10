@@ -283,3 +283,12 @@ precision; manually editing a reply in place is not covered. Add a real
 200-target CMake model benchmark recording cold/warm query time and
 asserting no additional target reads across 100 warm queries. Timing
 is evidence, not a machine-dependent threshold. Benchmark CI pending.
+
+## Windows closed-stream recovery attempt
+
+Preserve the existing interactive CMD path; only if send raises the
+specific closed-stream error from 48579852428, start the command through
+a replacement terminal using a temporary CMD script as its startup
+argument. Do not replay accepted input or change manual-send mode.
+The original Windows test remains unchanged. This is an attempted fix,
+not verified until the native Windows lane passes.
