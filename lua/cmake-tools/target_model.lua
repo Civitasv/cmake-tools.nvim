@@ -29,8 +29,8 @@ function M.list(config, opt)
     local target_name = target_info["name"]
     local target_name_on_disk = target_info["nameOnDisk"]
     if target_name:find("_autogen") == nil then
-      local type = target_info["type"]:lower():gsub("_", " ")
-      local display_name = target_name .. " (" .. type .. ")"
+      local target_type = target_info["type"]:lower():gsub("_", " ")
+      local display_name = target_name .. " (" .. target_type .. ")"
       local paths_info = target_info.paths
       if type(paths_info) ~= "table" or type(paths_info.build) ~= "string" then
         return M.invalid_reply()
@@ -40,7 +40,7 @@ function M.list(config, opt)
         path = path .. "/" .. target_name_on_disk
       end
       local abs_path = ""
-      if type == "executable" then
+      if target_type == "executable" then
         local artifacts = target_info.artifacts
         local artifact = type(artifacts) == "table" and artifacts[1]
         if type(artifact) ~= "table" or type(artifact.path) ~= "string" then
@@ -48,7 +48,7 @@ function M.list(config, opt)
         end
         abs_path = config.build_directory .. "/" .. artifact.path
       end
-      if not (opt.only_executable and (type ~= "executable")) then
+      if not (opt.only_executable and (target_type ~= "executable")) then
         if target_name == config.build_target then
           table.insert(targets, 1, target_name)
           table.insert(display_targets, 1, display_name)
@@ -73,7 +73,7 @@ function M.list(config, opt)
           local source_abs_path = config.cwd .. "/" .. source.path
           table.insert(
             sources,
-            { path = source_abs_path, type = type, name = target_name, display_name = display_name }
+            { path = source_abs_path, type = target_type, name = target_name, display_name = display_name }
           )
         end
       end
