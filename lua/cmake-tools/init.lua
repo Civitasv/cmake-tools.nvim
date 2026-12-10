@@ -93,6 +93,7 @@ function cmake.generate(opt, callback)
     return
   end
 
+  local project = config
   local clean = opt.bang
   local fargs = opt.fargs or {}
   if clean then
@@ -193,11 +194,12 @@ function cmake.generate(opt, callback)
         config.executor,
         ---@param result cmake.Result
         function(result)
-          callback(result)
-          if result:is_ok() then
+          if result:is_ok() and config == project then
+            config:update_targets()
             cmake.configure_compile_commands()
             cmake.create_regenerate_on_save_autocmd()
           end
+          callback(result)
         end
       )
     end
@@ -268,7 +270,8 @@ function cmake.generate(opt, callback)
     config.cwd,
     config.executor,
     function(result)
-      if result:is_ok() then
+      if result:is_ok() and config == project then
+        config:update_targets()
         cmake.configure_compile_commands()
         cmake.create_regenerate_on_save_autocmd()
       end
@@ -292,7 +295,7 @@ function cmake.clean(callback)
   local path = Path:new(config:build_directory_path())
   if not (path / "CMakeCache.txt"):exists() then
     -- no need to clean up as we do not have a cache
-    return
+    return callback(Result:new(Types.SUCCESS))
   end
 
   local args = {
@@ -598,6 +601,9 @@ function cmake.run(opt, callback)
       end
       local model = config:get_code_model_info()[opt.target]
       local result = config:get_launch_target_from_info(model)
+      if not result:is_ok() then
+        return callback(result)
+      end
       local target_path = result.data
 
       local launch_path = cmake.get_launch_path(opt.target)
@@ -617,7 +623,7 @@ function cmake.run(opt, callback)
       return cmake.generate(
         { bang = false, fargs = utils.deepcopy(opt.fargs) },
         function(generate_result)
-          if result:is_ok() then
+          if generate_result:is_ok() then
             cmake.run(opt, callback)
           else
             callback(generate_result)
@@ -648,6 +654,9 @@ function cmake.run(opt, callback)
             return
           end
           result = config:get_launch_target()
+          if not result:is_ok() then
+            return callback(result)
+          end
           local target_path = result.data
 
           local launch_path = cmake.get_launch_path(cmake.get_launch_target())
@@ -1346,7 +1355,7 @@ function cmake.run_current_file(opt)
   local file = vim.fn.expand("%:p")
   local all_targets = config:launch_targets_with_sources()
   for i, target in ipairs(all_targets.data["sources"]) do
-    if target.path:lower() == file:lower() then
+    if target.path:gsub("\\", "/"):lower() == file:gsub("\\", "/"):lower() then
       table.insert(targets, target.name)
       table.insert(display_targets, target.display_name)
     end
@@ -1382,7 +1391,7 @@ function cmake.build_current_file(opt)
   local file = vim.fn.expand("%:p")
   local all_targets = config:build_targets_with_sources()
   for _, target in ipairs(all_targets.data["sources"]) do
-    if target.path:lower() == file:lower() then
+    if target.path:gsub("\\", "/"):lower() == file:gsub("\\", "/"):lower() then
       table.insert(targets, target.name)
       table.insert(display_targets, target.display_name)
     end
@@ -1675,23 +1684,24 @@ local cwd_changed_id = nil
 local group = vim.api.nvim_create_augroup("cmaketools", { clear = true })
 
 function cmake.create_regenerate_on_save_autocmd()
-  if not const.cmake_regenerate_on_save then
-    return
-  end
   if regenerate_id then
     vim.api.nvim_del_autocmd(regenerate_id)
+    regenerate_id = nil
+  end
+  if not const.cmake_regenerate_on_save then
+    return
   end
 
   local cmake_files = file_picker.get_cmake_files()
 
   local pattern = {}
   for _, item in ipairs(cmake_files) do
-    local ss = tostring(item)
+    local ss = tostring(item):gsub("\\", "/")
     ss = ss:gsub("{", "\\{")
     ss = ss:gsub("}", "\\}")
     ss = ss:gsub("?", "\\?")
     ss = ss:gsub(",", "\\,")
-    table.insert(pattern, config.cwd .. "/" .. ss)
+    table.insert(pattern, config.cwd:gsub("\\", "/") .. "/" .. ss)
   end
 
   local cwd = config.cwd
@@ -1738,7 +1748,6 @@ function cmake.create_regenerate_on_save_autocmd()
             buffer = buf,
             callback = function()
               cmake.generate({ bang = false, fargs = {} }, nil)
-              config:update_targets()
             end,
           })
         end
@@ -1811,7 +1820,7 @@ function cmake.register_autocmd()
             and all_targets.data["sources"]
           then
             for _, target in ipairs(all_targets.data["sources"]) do
-              if target.path:lower() == file:lower() then
+              if target.path:gsub("\\", "/"):lower() == file:gsub("\\", "/"):lower() then
                 table.insert(targets, { name = target.name, type = target.type })
               end
             end
@@ -2001,7 +2010,7 @@ function cmake.register_dap_function()
     local file = vim.fn.expand("%:p")
     local all_targets = config:launch_targets_with_sources()
     for _, target in ipairs(all_targets.data["sources"]) do
-      if target.path:lower() == file:lower() then
+      if target.path:gsub("\\", "/"):lower() == file:gsub("\\", "/"):lower() then
         table.insert(targets, target.name)
         table.insert(display_targets, target.display_name)
       end
