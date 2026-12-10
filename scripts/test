@@ -23,7 +23,7 @@ run_file() {
       -c 'lua require("plenary.busted").run(vim.env.CMAKE_TOOLS_TEST_FILE)' 2>&1 | tee "$suite/test.log"; then
     return 1
   fi
-  sed 's/\x1b\[[0-9;]*m//g' "$suite/test.log" > "$suite/plain.log"
+  sed -e 's/\x1b\[[0-9;]*m//g' -e 's/\r$//' "$suite/test.log" > "$suite/plain.log"
   awk '
     /Success[[:space:]]*:/ { suites++; successes += $NF }
     /(Errors|Failed)[[:space:]]*:/ { if ($NF != 0) failed = 1 }
