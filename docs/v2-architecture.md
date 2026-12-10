@@ -292,3 +292,13 @@ a replacement terminal using a temporary CMD script as its startup
 argument. Do not replay accepted input or change manual-send mode.
 The original Windows test remains unchanged. This is an attempted fix,
 not verified until the native Windows lane passes.
+
+## Unified acceptance review
+
+The Windows closed-stream recovery at 7d1e8993 passed the original unchanged
+Windows native terminal test in run 48580892270, job 149274305806. Linux
+0.11.5 passed 132 regular assertions across 39 suites; the 200-target real
+benchmark recorded 9.406 ms cold, 1.856 ms for 100 warm queries, 200 target
+reads total (stable job 149274306034). See [acceptance review](v2-acceptance.md)
+for the current status, remaining obligations and reproduction commands,
+and [session migration](sessions.md) for the new persistence format.

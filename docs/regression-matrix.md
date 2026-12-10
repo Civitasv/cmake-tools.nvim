@@ -147,3 +147,7 @@ Windows closed-stream failure confirmed in 48579852428, job 149270580981.
 
 Windows CMD closed-stream recovery attempt: same existing Windows
 integration contract, no skip or assertion relaxation.
+
+Latest code evidence: 7d1e8993 / 48580892270, Linux 0.11.5 132 tests in
+39 suites and original Windows terminal contract passed (job 149274305806).
+The updated [acceptance review](v2-acceptance.md) tracks remaining gates.
