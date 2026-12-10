@@ -24,6 +24,11 @@ verify_red() {
   echo "Confirmed baseline Red: $file"
 }
 
+if [[ ${1:-} == lsp_native ]]; then
+  verify_red tests/known_failures/lsp_native_repro.lua "RED: native LSP restart without legacy command"
+  exit 0
+fi
+
 verify_red tests/known_failures/build_target_path_repro.lua "RED: selected target list"
 verify_red tests/known_failures/session_restore_repro.lua "RED: session directory"
 verify_red tests/known_failures/multi_config_repro.lua "RED: preset configuration"

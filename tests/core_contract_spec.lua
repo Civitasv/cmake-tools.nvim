@@ -123,7 +123,10 @@ describe("CMake core behavior", function()
     assert.equals("Release", restored.build_type)
     assert.same({ "app" }, restored.build_target)
     assert.equals("app", restored.launch_target)
-    assert.equals(dir .. "/build", restored:build_directory_path())
+    assert.equals(
+      vim.fs.normalize(dir .. "/build"),
+      vim.fs.normalize(restored:build_directory_path())
+    )
   end)
 
   it("round trips project selections through persisted session data", function()
@@ -145,6 +148,9 @@ describe("CMake core behavior", function()
     assert.equals("app", loaded.launch_target)
     assert.same(config.target_settings, loaded.target_settings)
     local restored = session.update(Config:new(const), loaded)
-    assert.equals(dir .. "/build", restored:build_directory_path())
+    assert.equals(
+      vim.fs.normalize(dir .. "/build"),
+      vim.fs.normalize(restored:build_directory_path())
+    )
   end)
 end)

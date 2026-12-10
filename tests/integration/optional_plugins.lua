@@ -123,12 +123,17 @@ describe("real optional process adapters", function()
       end, 20))
       adapter.run("cmake", "", {}, { "-E", "sleep", "20" }, dir, {}, function() end, function() end)
       -- Wait for the command to start in the pane before interrupting it.
+      local function current_command()
+        local args = { "tmux", "-S", socket, "display-message", "-p", "-t", pane }
+        table.insert(args, "#{pane_current_command}")
+        return vim.trim(vim.fn.system(args))
+      end
       assert.is_true(vim.wait(5000, function()
-        return vim.trim(vim.fn.system({ "tmux", "-S", socket, "display-message", "-p", "-t", pane, "#{pane_current_command}" })) == "cmake"
+        return current_command() == "cmake"
       end, 50))
       adapter.stop({})
       assert.is_true(vim.wait(5000, function()
-        return vim.trim(vim.fn.system({ "tmux", "-S", socket, "display-message", "-p", "-t", pane, "#{pane_current_command}" })) ~= "cmake"
+        return current_command() ~= "cmake"
       end, 50))
     end)
     vim.list_extend(prefix, { "kill-server" })

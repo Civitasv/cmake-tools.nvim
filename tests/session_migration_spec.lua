@@ -1,6 +1,7 @@
 describe("legacy session migration", function()
   it("moves old cache files and keeps a newer session on conflict", function()
-    local old = vim.fn.expand("~") .. "/.cache/cmake_tools_nvim"
+    local legacy = vim.fn.has("win32") == 1 and "/AppData/Local" or "/.cache"
+    local old = vim.fn.expand("~") .. legacy .. "/cmake_tools_nvim"
     local new = vim.fn.stdpath("data") .. "/cmake_tools_nvim"
     vim.fn.mkdir(old, "p")
     vim.fn.mkdir(new, "p")

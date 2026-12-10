@@ -92,18 +92,21 @@ jobs:
       - name: Exercise real optional integrations
         run: |
           ./scripts/test tests/integration/optional_plugins.lua
-          ./scripts/test tests/integration/lsp_refresh.lua
 
-  windows-smoke:
-    name: Windows native CMake workflow (smoke)
+  windows:
+    name: Windows native regression suite
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: rhysd/action-setup-vim@v1
-        with:
-          version: stable
-          neovim: true
+      - name: Install Neovim on Windows
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP "nvim.zip"
+          $dir = Join-Path $env:RUNNER_TEMP "neovim"
+          Invoke-WebRequest https://github.com/neovim/neovim/releases/download/stable/nvim-win64.zip -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          (Join-Path $dir "nvim-win64/bin") | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - uses: ilammy/msvc-dev-cmd@v1
       - name: Prepare test dependencies
         shell: pwsh
@@ -111,6 +114,36 @@ jobs:
           cmake --version
           ninja --version
           git clone --depth 1 https://github.com/nvim-lua/plenary.nvim.git deps/plenary.nvim
-      - name: Run native Windows workflow
+      - name: Run native Windows regression suites
         shell: pwsh
-        run: ./scripts/test-windows.ps1 tests/integration/windows_workflow.lua
+        run: |
+          $files = @(Get-ChildItem tests -Recurse -Filter "*_spec.lua" | Where-Object Name -ne "native_terminal_spec.lua" | ForEach-Object FullName)
+          $files += "tests/integration/windows_workflow.lua"
+          ./scripts/test-windows.ps1 -Files $files
+
+  lsp-legacy:
+    name: LSP client (Neovim 0.11 legacy restart contract)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          version: v0.11.5
+          neovim: true
+      - run: make deps/plenary.nvim
+      - run: ./scripts/test tests/integration/lsp_refresh.lua
+
+  lsp-native-red:
+    name: Native LSP baseline defect (stable)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          version: stable
+          neovim: true
+      - run: make deps/plenary.nvim
+      - name: Verify native LSP failure
+        run: ./scripts/test-known-defects lsp_native

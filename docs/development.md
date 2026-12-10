@@ -56,3 +56,9 @@ The DAP peer is a deterministic protocol fixture, not an actual debugger.
 On Windows, run `./scripts/test-windows.ps1 tests/integration/windows_workflow.lua`
 from a developer PowerShell with the MSVC toolchain and Ninja. This is a focused
 Windows workflow lane, not yet a port of the whole POSIX regression suite.
+
+The native Windows job discovers every regular suite except the POSIX shell
+terminal suite, which requires its own native Windows backend equivalent.
+Path assertions compare normalized paths; this does not relax artifact or
+content assertions. LSP legacy integration runs on 0.11.5; native refresh
+without the legacy command is independently reproduced on stable.

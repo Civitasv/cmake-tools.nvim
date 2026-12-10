@@ -78,7 +78,8 @@ describe("QuickStart executable templates", function()
     assert.equals(0, vim.v.shell_error, output)
     output = vim.fn.system({ "cmake", "--build", dir .. "/build" })
     assert.equals(0, vim.v.shell_error, output)
-    assert.equals(1, vim.fn.filereadable(dir .. "/build/fixture"))
+    local binary = vim.fn.has("win32") == 1 and "fixture.exe" or "fixture"
+    assert.equals(1, vim.fn.filereadable(dir .. "/build/" .. binary))
   end)
 
   it("does not overwrite an existing CMake project", function()

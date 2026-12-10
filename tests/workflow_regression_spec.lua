@@ -273,7 +273,10 @@ describe("CMake workflow regressions", function()
     vim.fn.mkdir(dir .. "/cache", "p")
     vim.fn.writefile({ "TEST:STRING=value" }, dir .. "/cache/CMakeCache.txt")
     cmake.open_cache()
-    assert.equals(dir .. "/cache/CMakeCache.txt", vim.api.nvim_buf_get_name(0))
+    assert.equals(
+      vim.fs.normalize(dir .. "/cache/CMakeCache.txt"),
+      vim.fs.normalize(vim.api.nvim_buf_get_name(0))
+    )
   end)
 
   it("executes a selected CTest and reports failure when all tests are run", function()

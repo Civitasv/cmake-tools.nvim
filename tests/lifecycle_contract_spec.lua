@@ -57,7 +57,10 @@ describe("project lifecycle and user settings", function()
     vim.cmd("cd " .. vim.fn.fnameescape(dir .. "/a"))
     assert.equals("first", cmake.get_launch_target())
     vim.api.nvim_del_autocmd(id)
-    assert.same({ dir .. "/b", dir .. "/a" }, events)
+    assert.same(
+      { vim.fs.normalize(dir .. "/b"), vim.fs.normalize(dir .. "/a") },
+      vim.tbl_map(vim.fs.normalize, events)
+    )
   end)
 
   it("retains setup arguments and ignores unchanged settings on session restore", function()
@@ -139,7 +142,10 @@ describe("project lifecycle and user settings", function()
       calls = calls + 1
     end
     cmake.select_build_dir({ args = dir .. "/custom build" })
-    assert.equals(dir .. "/custom build", cmake.get_config():build_directory_path())
+    assert.equals(
+      vim.fs.normalize(dir .. "/custom build"),
+      vim.fs.normalize(cmake.get_config():build_directory_path())
+    )
     assert.equals(1, calls)
   end)
 
@@ -186,7 +192,7 @@ describe("project lifecycle and user settings", function()
       called = true
     end
     cmake.select_cwd({ args = dir .. "/b" })
-    assert.equals(dir .. "/b", cmake.get_config().cwd)
+    assert.equals(vim.fs.normalize(dir .. "/b"), vim.fs.normalize(cmake.get_config().cwd))
     assert.is_true(called)
   end)
 

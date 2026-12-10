@@ -181,8 +181,11 @@ describe("configuration and preset contracts", function()
     config.kit = "gcc"
     config.variant = { buildType = "Release" }
     local expanded = config:prepare_build_directory({ { name = "gcc", generator = "Ninja" } })
-    assert.equals(dir .. "/out/gcc/Ninja/Release", expanded)
-    assert.equals(template, config:no_expand_build_directory_path())
+    assert.equals(vim.fs.normalize(dir .. "/out/gcc/Ninja/Release"), vim.fs.normalize(expanded))
+    assert.equals(
+      vim.fs.normalize(template),
+      vim.fs.normalize(config:no_expand_build_directory_path())
+    )
   end)
 
   it("reports missing File API replies and creates both query files", function()
@@ -212,8 +215,14 @@ describe("configuration and preset contracts", function()
       config:get_launch_target_from_info(info).code
     )
     vim.fn.writefile({ "fixture" }, path)
-    assert.equals(path, config:get_launch_target_from_info(info).data)
+    assert.equals(
+      vim.fs.normalize(path),
+      vim.fs.normalize(config:get_launch_target_from_info(info).data)
+    )
     info.artifacts[1].path = path
-    assert.equals(path, config:get_launch_target_from_info(info).data)
+    assert.equals(
+      vim.fs.normalize(path),
+      vim.fs.normalize(config:get_launch_target_from_info(info).data)
+    )
   end)
 end)
