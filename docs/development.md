@@ -45,3 +45,9 @@ the same tests on the original behavior and the changed behavior; do not
 replace integration assertions with mocks. New defects get regression tests.
 Keep test fixtures small, isolate temp directories, and avoid machine-dependent
 paths. A passing suite does not certify features absent from the matrix.
+
+## Optional plugin integration
+
+Run `./scripts/test-plugin-deps` and `./scripts/test tests/integration/optional_plugins.lua`
+with tmux and Python 3 installed. The separate CI lane loads pinned real plugins.
+The DAP peer is a deterministic protocol fixture, not an actual debugger.

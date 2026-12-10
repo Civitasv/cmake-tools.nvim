@@ -72,3 +72,22 @@ jobs:
           make deps/plenary.nvim
       - name: Confirm specific known Red tests
         run: ./scripts/test-known-defects
+
+  optional-plugins:
+    name: Optional plugin integration (pinned real plugins)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          version: stable
+          neovim: true
+      - name: Prepare dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build build-essential tmux python3
+          make deps/plenary.nvim
+          ./scripts/test-plugin-deps
+      - name: Exercise real optional integrations
+        run: ./scripts/test tests/integration/optional_plugins.lua
