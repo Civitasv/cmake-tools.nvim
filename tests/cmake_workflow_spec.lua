@@ -169,7 +169,10 @@ describe("real CMake project workflow", function()
 
     local clangd = { cmd = { "clangd", "--compile-commands-dir=old" } }
     cmake.clangd_on_new_config(clangd)
-    assert.same({ "clangd", "--compile-commands-dir=" .. config:build_directory_path() }, clangd.cmd)
+    assert.same(
+      { "clangd", "--compile-commands-dir=" .. config:build_directory_path() },
+      clangd.cmd
+    )
     local ccls = { init_options = {} }
     cmake.ccls_on_new_config(ccls)
     assert.equals(config:build_directory_path(), ccls.init_options.compilationDatabaseDirectory)
