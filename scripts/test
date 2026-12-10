@@ -29,9 +29,11 @@ run_file() {
     TMPDIR="$suite/tmp" \
     CMAKE_TOOLS_TEST_FILE="$file" \
     "$timeout_cmd" --kill-after=5s 90s nvim --headless --noplugin -i NONE -u tests/minimal_init.vim \
-      -c 'lua require("plenary.busted").run(vim.env.CMAKE_TOOLS_TEST_FILE)' 2>&1 | tee "$suite/test.log"; then
+      -c 'lua require("plenary.busted").run(vim.env.CMAKE_TOOLS_TEST_FILE)' >"$suite/test.log" 2>&1; then
+    cat "$suite/test.log"
     return 1
   fi
+  cat "$suite/test.log"
   awk '
     { gsub(sprintf("%c",27) "\\[[0-9;]*m", ""); sub(/\r$/, "") }
     /^Success[[:space:]]*:/ { suites++; successes += $NF }

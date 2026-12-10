@@ -74,3 +74,12 @@ attempt sends CR (terminal Enter) instead of CRLF on Windows; it is a hypothesis
 not a confirmed root cause. No local Neovim or Windows execution is available
 in this editing environment; GitHub CI must verify it. The refactor gate stays
 closed. Remaining gaps are enumerated in regression-matrix.md.
+
+Follow-up evidence: run 48552119030 showed the first CR-only attempt did not
+resolve the Windows cmd completion Red; the original input behavior is restored.
+The run also exposed an empty Plenary revision in the Makefile command. Use
+make-native shell expansion, check the pinned value, and skip fetch only when
+the checked-out commit matches. A local make -n probe confirmed the exact
+revision is passed and an already matching checkout is not fetched. The test
+runner captures output to a file rather than a pipe so inherited descriptors
+cannot block tee after the editor exits. Full CI still required.
