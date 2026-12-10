@@ -62,4 +62,49 @@ describe("utils.run", function()
     assert.equals(1, stub_notification.start_calls)
     assert.equals(1, stub_notification.stop_calls)
   end)
+
+  it("completes once even when the backend emits a duplicate exit and late output", function()
+    stub_runner.run = function(_, _, _, _, _, _, on_exit, on_output)
+      on_exit(0)
+      on_exit(1)
+      on_output("[ 90%] Late output", nil)
+    end
+    local calls = {}
+    require("cmake-tools.utils").run(
+      "ctest",
+      "",
+      {},
+      {},
+      vim.loop.cwd(),
+      { name = "fake", opts = {} },
+      function(result)
+        table.insert(calls, result)
+      end
+    )
+    assert.equals(1, #calls)
+    assert.is_true(calls[1]:is_ok())
+    assert.equals(1, stub_notification.stop_calls)
+    assert.equals(0, stub_notification.start_calls)
+  end)
+
+  it("reports a missing backend exit code as failure", function()
+    stub_runner.run = function(_, _, _, _, _, _, on_exit)
+      on_exit(nil)
+    end
+    local completed
+    require("cmake-tools.utils").run(
+      "ctest",
+      "",
+      {},
+      {},
+      vim.loop.cwd(),
+      { name = "fake", opts = {} },
+      function(result)
+        completed = result
+      end
+    )
+    assert.is_not_nil(completed)
+    assert.is_false(completed:is_ok())
+    assert.equals(1, stub_notification.stop_calls)
+  end)
 end)
