@@ -1,5 +1,15 @@
 # Baseline defects and fix status
 
-The original Red evidence is preserved in [CI run 48542590937](https://github.com/Civitasv/cmake-tools.nvim/actions/runs/48542590937), and the Neovim 0.7-specific evidence in [run 48543067446](https://github.com/Civitasv/cmake-tools.nvim/actions/runs/48543067446). All 19 reproductions were moved to ordinary required passing suites (native LSP and minimum-version copy run in their dedicated integration lanes). No expected-failure bypass remains. Fixes are submitted; current CI verification is pending.
+All historical v1 baseline reproductions were promoted to required passing
+regression suites and verified on v2:
 
-Windows path and terminal reproductions remain mandatory. See the regression matrix for remaining coverage gaps. Historical session files remain readable via the legacy filename fallback; new saves use hashed project keys.
+- Historical Red baseline evidence is preserved in
+  [CI run 48542590937](https://github.com/Civitasv/cmake-tools.nvim/actions/runs/48542590937).
+- All 19 baseline reproductions plus subsequent v2 boundary, session, path,
+  terminal, and zero-dependency regressions run as ordinary required tests in
+  `tests/*_spec.lua` and `tests/integration/*`.
+- Minimum supported Neovim was upgraded from 0.7 to 0.10+, and all runtime
+  and core test dependencies on archived `plenary.nvim` were removed.
+- Historical session files remain readable via the legacy `.lua` fallback;
+  new saves write versioned atomic JSON (`version = 1`) using hashed project
+  keys.

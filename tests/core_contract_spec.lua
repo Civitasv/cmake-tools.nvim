@@ -197,6 +197,21 @@ describe("CMake core behavior", function()
     local abs = macro:absolute()
     assert.is_truthy(abs:find("Debug", 1, true))
     assert.is_nil(abs:find("${variant:buildType}", 1, true))
+
+    local joined = base:joinpath("out", "Debug")
+    assert.equals(vim.fs.normalize(dir .. "/out/Debug"), vim.fs.normalize(joined.filename))
+    assert.equals("out" .. Path.sep .. "Debug", joined:make_relative(dir))
+    assert.equals(".", base:make_relative(dir))
+    assert.equals(
+      ".." .. Path.sep .. "sibling",
+      Path:new(dir):parent():joinpath("sibling"):make_relative(dir)
+    )
+    assert.equals("out" .. Path.sep .. "Debug", joined:normalize(dir))
+    assert.equals(
+      vim.fs.normalize(Path:new(dir):parent():joinpath("outside").filename),
+      vim.fs.normalize(Path:new(dir):parent():joinpath("outside"):normalize(dir))
+    )
+    assert.is_truthy(Path:new("~"):expand() ~= "")
   end)
 
   it("runs native async jobs with line-buffered output, env, cwd and stop", function()
