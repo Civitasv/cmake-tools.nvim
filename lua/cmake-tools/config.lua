@@ -1,5 +1,6 @@
 local Path = require("plenary.path")
-local scandir = require("plenary.scandir")
+local FileAPI = require("cmake-tools.file_api")
+local TargetModel = require("cmake-tools.target_model")
 local Result = require("cmake-tools.result")
 -- local utils = require("cmake-tools.utils") -- Fails lua check. Uncomment this for testing
 local Types = require("cmake-tools.types")
@@ -194,100 +195,23 @@ end
 
 ---@return cmake.Result
 function Config:generate_query_files()
-  local query_directory = Path:new(self.query_directory)
-  if not query_directory:mkdir({ parents = true }) then
-    return Result:new(Types.CANNOT_CREATE_DIRECTORY, false, "cannot create directory")
-  end
-
-  local codemodel_file = query_directory / "codemodel-v2"
-  if not codemodel_file:is_file() then
-    if not codemodel_file:touch() then
-      return Result:new(
-        Types.CANNOT_CREATE_CODEMODEL_QUERY_FILE,
-        nil,
-        "Unable to create file " .. codemodel_file.filename
-      )
-    end
-  end
-
-  local cmakeFiles_file = query_directory / "cmakeFiles-v1"
-  if not cmakeFiles_file:is_file() then
-    if not cmakeFiles_file:touch() then
-      return Result:new(
-        Types.CANNOT_CREATE_CODEMODEL_QUERY_FILE,
-        nil,
-        "Unable to create file " .. cmakeFiles_file.filename
-      )
-    end
-  end
-
-  return Result:new(Types.SUCCESS, true, "yeah, that could be")
-end
-
-local function read_reply(path)
-  local ok, data = pcall(function()
-    return vim.json.decode(Path:new(path):read())
-  end)
-  if ok and type(data) == "table" then
-    return data
-  end
-end
-
-local function find_reply(directory, kind, version)
-  local indexes = scandir.scan_dir(directory.filename, { search_pattern = "index-.*%.json$" })
-  table.sort(indexes)
-  if #indexes > 0 then
-    local index = read_reply(indexes[#indexes])
-    local entry = index and index.reply and index.reply[kind .. "-v" .. version]
-    if entry and entry.jsonFile then
-      return read_reply((directory / entry.jsonFile).filename)
-    end
-    return nil
-  end
-  local files = scandir.scan_dir(directory.filename, { search_pattern = kind .. "*" })
-  table.sort(files)
-  return files[1] and read_reply(files[1])
+  return FileAPI.generate_query_files(self.query_directory)
 end
 
 ---@return cmake.Result
 function Config:get_cmake_files()
-  local directory = Path:new(self.reply_directory)
-  if not directory:exists() then
-    return Result:new(Types.NOT_CONFIGURED, nil, "Configure fail")
-  end
-  local reply = find_reply(directory, "cmakeFiles", 1)
-  if not reply or type(reply.inputs) ~= "table" then
-    return Result:new(Types.CANNOT_FIND_CODEMODEL_FILE, nil, "Missing or invalid cmakeFiles reply")
-  end
-  return Result:new(Types.SUCCESS, reply.inputs, "find it")
+  return FileAPI.get_cmake_files(self.reply_directory)
 end
 
 ---@return cmake.Result
 function Config:get_codemodel_targets()
-  local directory = Path:new(self.reply_directory)
-  if not directory:exists() then
-    return Result:new(Types.NOT_CONFIGURED, nil, "Configure fail")
-  end
-  local reply = find_reply(directory, "codemodel", 2)
-  local configurations = reply and reply.configurations
-  if type(configurations) == "table" then
-    for _, configuration in ipairs(configurations) do
-      if configuration.name == self.build_type and type(configuration.targets) == "table" then
-        return Result:new(Types.SUCCESS, configuration.targets, "find it")
-      end
-    end
-    if configurations[1] and type(configurations[1].targets) == "table" then
-      return Result:new(Types.SUCCESS, configurations[1].targets, "find it")
-    end
-  end
-  return Result:new(Types.CANNOT_FIND_CODEMODEL_FILE, nil, "Missing or invalid codemodel reply")
+  return FileAPI.get_codemodel_targets(self.reply_directory, self.build_type)
 end
 
 ---@param codemodel_target table
----@return table
+---@return table?
 function Config:get_code_model_target_info(codemodel_target)
-  local reply_directory = Path:new(self.reply_directory)
-  return vim.json.decode((reply_directory / codemodel_target["jsonFile"]):read())
+  return FileAPI.get_target_info(self.reply_directory, codemodel_target)
 end
 
 ---Check if launch target is built
@@ -313,6 +237,9 @@ function Config:check_launch_target()
   for _, target in ipairs(codemodel_targets) do
     if self.launch_target == target["name"] then
       local target_info = self:get_code_model_target_info(target)
+      if not target_info then
+        return TargetModel.invalid_reply()
+      end
       local type = target_info["type"]:lower():gsub("_", " ")
       if type ~= "executable" then
         -- 3. selected target cannot execute
@@ -396,6 +323,9 @@ function Config:check_build_target()
   for _, target in ipairs(codemodel_targets) do
     if target_name == target["name"] then
       local target_info = self:get_code_model_target_info(target)
+      if not target_info then
+        return TargetModel.invalid_reply()
+      end
       -- local type = target_info["type"]:lower():gsub("_", " ")
       return Result:new(Types.SUCCESS, target_info, "Success")
     end
@@ -453,112 +383,28 @@ end
 ---@param config Config
 ---@param opt { has_all: boolean, only_executable: boolean, query_sources: boolean? }
 ---@return cmake.Result
-local function get_targets(config, opt)
-  local targets, display_targets, paths, abs_paths = {}, {}, {}, {}
-  local sources = {}
-  if opt.has_all then
-    table.insert(targets, "all")
-    table.insert(display_targets, "all")
-  end
-  local codemodel_targets = config:get_codemodel_targets()
-  if codemodel_targets.code ~= Types.SUCCESS then
-    return codemodel_targets
-  end
-
-  codemodel_targets = codemodel_targets.data
-  for _, target in ipairs(codemodel_targets) do
-    local target_info = config:get_code_model_target_info(target)
-    local target_name = target_info["name"]
-    local target_name_on_disk = target_info["nameOnDisk"]
-    if target_name:find("_autogen") == nil then
-      local type = target_info["type"]:lower():gsub("_", " ")
-      local display_name = target_name .. " (" .. type .. ")"
-      local path = target_info["paths"]["build"]
-      if target_name_on_disk ~= nil then -- only executables have name on disk?
-        path = path .. "/" .. target_name_on_disk
-      end
-      local abs_path = ""
-      if type == "executable" then
-        abs_path = config.build_directory .. "/" .. target_info["artifacts"][1]["path"]
-      end
-      if not (opt.only_executable and (type ~= "executable")) then
-        if target_name == config.build_target then
-          table.insert(targets, 1, target_name)
-          table.insert(display_targets, 1, display_name)
-          table.insert(paths, 1, path)
-          table.insert(abs_paths, 1, abs_path)
-        else
-          table.insert(targets, target_name)
-          table.insert(display_targets, display_name)
-          table.insert(paths, path)
-          table.insert(abs_paths, abs_path)
-        end
-      end
-      if opt.query_sources then -- get all source files related to this target
-        for _, source in ipairs(target_info["sources"]) do
-          local source_abs_path = config.cwd .. "/" .. source["path"]
-          table.insert(
-            sources,
-            { path = source_abs_path, type = type, name = target_name, display_name = display_name }
-          )
-        end
-      end
-    end
-  end
-
-  if opt.query_sources then
-    return Result:new(Types.SUCCESS, {
-      targets = targets,
-      display_targets = display_targets,
-      paths = paths,
-      abs_paths = abs_paths,
-      sources = sources,
-    }, "Success!")
-  else
-    return Result:new(
-      Types.SUCCESS,
-      { targets = targets, display_targets = display_targets, paths = paths, abs_paths = abs_paths },
-      "Success!"
-    )
-  end
-end
-
----@return table
 function Config:get_code_model_info()
-  local codemodel_targets = self:get_codemodel_targets()
-  if codemodel_targets.code ~= Types.SUCCESS then
-    return codemodel_targets
-  end
-
-  local result = {}
-
-  codemodel_targets = codemodel_targets.data
-  for _, target in ipairs(codemodel_targets) do
-    local target_info = self:get_code_model_target_info(target)
-    local name = target_info["name"]
-    result[name] = target_info
-  end
-  return result
+  return TargetModel.info(self)
 end
 
 ---@return cmake.Result
 function Config:launch_targets()
-  return get_targets(self, { has_all = false, only_executable = true })
+  return TargetModel.list(self, { has_all = false, only_executable = true })
 end
 
 ---@return cmake.Result
 function Config:build_targets()
-  return get_targets(self, { has_all = true, only_executable = false })
+  return TargetModel.list(self, { has_all = true, only_executable = false })
 end
 
 ---@return cmake.Result
 function Config:launch_targets_with_sources()
-  return get_targets(self, { has_all = false, only_executable = true, query_sources = true })
+  return TargetModel.list(self, { has_all = false, only_executable = true, query_sources = true })
 end
 
 function Config:update_targets()
   self._virtual_targets =
-    get_targets(self, { has_all = false, only_executable = false, query_sources = true })
+    TargetModel.list(self, { has_all = false, only_executable = false, query_sources = true })
 end
 
 ---@return cmake.Result?

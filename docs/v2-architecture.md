@@ -149,3 +149,23 @@ Quick-build/run continuations and delayed selections use the project guard.
 Overseer task creation failure now reports nonzero completion. Full CI pending;
 asynchronous adapter-specific failures, cancellation guarantees and remaining
 picker paths still need evidence.
+
+## File API and target model boundary
+
+At d5e42daf, run 48562635073 confirmed the four shared-adapter and quick
+workflow contracts on Linux 0.11.5, stable and nightly, plus macOS. The
+three failing jobs were formatting, ARM package installation, and the
+known Windows terminal regression. f5b97a9d corrected formatting and
+reuses installed cross-toolchain prerequisites without dropping the real
+ARM test. It also introduced four File API regressions. Run 48572536019,
+stable job 149244180526, confirmed all four failed for their intended
+reasons: missing target file, malformed target type, malformed latest index,
+and utility target without sources. Format passed on that Red commit.
+
+Extract the query/JSON/index boundary to file_api.lua and list/map
+construction to target_model.lua. Preserve Config methods and Result
+codes, configuration selection and latest-index authority. Missing or
+malformed target replies produce a failed Result rather than throwing;
+the low-level target reader returns nil. Utility sources are optional.
+No caching or broad public API changes in this pass; additional target
+path and editor consumer contracts remain open. Full CI required.

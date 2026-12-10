@@ -110,3 +110,8 @@ Debug/CTest and synchronous backend startup: verified Reds in run 48559107705
 Shared backend ownership, Overseer creation failure and stale quick-build:
 verified Reds in 48562314638 (nightly job 149207693308). Green changes submitted;
 the preceding Debug/CTest/startup contracts passed in 48559627727.
+
+File API target boundaries: verified four Reds in 48572536019 (stable job
+149244180526), then submitted extraction/fix preserving Config methods.
+Prior shared adapter tests passed in 48562635073; format corrected in
+f5b97a9d. ARM dependency availability and Windows terminal remain tracked.
