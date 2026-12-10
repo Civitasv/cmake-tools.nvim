@@ -20,17 +20,22 @@ function M.stop(backend, role, opts)
   backend.stop(owner and owner.opts or opts)
 end
 
+local function close_notification(ntfy)
+  if ntfy.close then
+    ntfy:close()
+  end
+end
+
 local notify_update_line = function(ntfy)
   return function(out, err)
     if not ntfy.enabled then
       return
     end
     local line = err and err or out
-    if line ~= nil then
-      if line and vim.fn.match(line, "^%[%s*(%d+)%s*%%%]") then -- only show lines containing build progress e.g [ 12%]
-        ntfy:notify(line, err and "warn" or "info")
-        ntfy:startSpinner()
-      end
+    -- only show lines containing build progress e.g [ 12%]
+    if type(line) == "string" and line:match("^%[%s*%d+%s*%%%]") then
+      ntfy:notify(line, err and "warn" or "info")
+      ntfy:startSpinner()
     end
   end
 end
@@ -60,6 +65,7 @@ function M.dispatch(spec, get_backend, save_buffers, callback)
   if not resolved or not value then
     local message = "Process failed to start: " .. tostring(resolved and spec.backend.name or value)
     ntfy:notify(message, "error")
+    close_notification(ntfy)
     if type(callback) == "function" then
       callback(Result:new_error(Types.CMAKE_RUN_FAILED, message))
     end
@@ -69,6 +75,7 @@ function M.dispatch(spec, get_backend, save_buffers, callback)
   if M.is_active(backend) then
     local message = "Another CMake job already running on this backend"
     ntfy:notify(message, "error")
+    close_notification(ntfy)
     if type(callback) == "function" then
       callback(Result:new_error(Types.ANOTHER_JOB_RUNNING, message))
     end
@@ -92,6 +99,7 @@ function M.dispatch(spec, get_backend, save_buffers, callback)
       local message = startup_error and ("Process failed to start: " .. tostring(startup_error))
         or "Process completed without a valid exit code"
       ntfy:notify(message, "error", { icon = "", timeout = 3000 })
+      close_notification(ntfy)
       if type(callback) == "function" then
         callback(Result:new_error(Types.CMAKE_RUN_FAILED, message))
       end
@@ -105,6 +113,7 @@ function M.dispatch(spec, get_backend, save_buffers, callback)
       icon = ""
     end
     ntfy:notify(msg, level, { icon = icon, timeout = 3000 })
+    close_notification(ntfy)
     if type(callback) ~= "function" then
       return
     end

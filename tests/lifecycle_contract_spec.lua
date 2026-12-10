@@ -218,4 +218,61 @@ describe("project lifecycle and user settings", function()
     window.close_menu()
     assert.same(original, config.base_settings)
   end)
+
+  it("resets omitted options on repeated setup and isolates config tables from const", function()
+    local const = require("cmake-tools.const")
+    cmake.setup({
+      cmake_generate_options = { "-DCUSTOM=1" },
+      cmake_regenerate_on_save = false,
+      cmake_virtual_text_support = false,
+    })
+    assert.same({ "-DCUSTOM=1" }, cmake.get_generate_options())
+    table.insert(cmake.get_config().base_settings.generate_options, "-DMUTATED=1")
+    assert.same({ "-DCUSTOM=1" }, const.cmake_generate_options)
+
+    cmake.setup({
+      cmake_regenerate_on_save = false,
+      cmake_virtual_text_support = false,
+    })
+    assert.same({ "-DCMAKE_EXPORT_COMPILE_COMMANDS=1" }, cmake.get_generate_options())
+  end)
+
+  it(
+    "expands build directory using global cmake_kits_path in Config:update_build_directory",
+    function()
+      local global_kits = dir .. "/global-kits.json"
+      vim.fn.writefile({ '[{"name":"custom-kit","generator":"Ninja"}]' }, global_kits)
+      cmake.setup({
+        cmake_use_preset = false,
+        cmake_kits_path = global_kits,
+        cmake_build_directory = "out/${kit}",
+        cmake_regenerate_on_save = false,
+        cmake_virtual_text_support = false,
+      })
+      local config = cmake.get_config()
+      config.kit = "custom-kit"
+      config:update_build_directory()
+      assert.equals(
+        vim.fs.normalize(dir .. "/a/out/custom-kit"),
+        vim.fs.normalize(config:build_directory_path())
+      )
+    end
+  )
+
+  it("evaluates settings popup in an empty environment and executes once", function()
+    _G.__cmake_tools_test_probe = 0
+    cmake.settings()
+    local window = require("cmake-tools.window")
+    assert.is_true(window.is_open())
+    local lines = {
+      "_G.__cmake_tools_test_probe = (_G.__cmake_tools_test_probe or 0) + 1",
+      "return { build_dir = 'out' }",
+    }
+    vim.api.nvim_buf_set_lines(window.bufh, 0, -1, false, lines)
+    vim.cmd("write")
+    local probe = _G.__cmake_tools_test_probe
+    _G.__cmake_tools_test_probe = nil
+    window.close_menu()
+    assert.equals(0, probe)
+  end)
 end)

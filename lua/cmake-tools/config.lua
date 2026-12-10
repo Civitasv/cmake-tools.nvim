@@ -62,15 +62,16 @@ function Config:new(const)
 
   obj:update_build_dir(const.cmake_build_directory, const.cmake_build_directory)
 
-  obj.base_settings.generate_options = const.cmake_generate_options
-  obj.base_settings.build_options = const.cmake_build_options
+  obj.cmake_kits_path = const.cmake_kits_path
+  obj.base_settings.generate_options = vim.deepcopy(const.cmake_generate_options or {})
+  obj.base_settings.build_options = vim.deepcopy(const.cmake_build_options or {})
   obj.base_settings.use_preset = const.cmake_use_preset
 
   obj.base_settings.show_disabled_build_presets = const.cmake_show_disabled_build_presets
   obj.base_settings.ctest_show_labels = const.ctest_show_labels
 
-  obj.executor = const.cmake_executor
-  obj.runner = const.cmake_runner
+  obj.executor = vim.deepcopy(const.cmake_executor)
+  obj.runner = vim.deepcopy(const.cmake_runner)
 
   return obj
 end
@@ -394,12 +395,35 @@ function Config:update_targets()
   local revision = FileAPI.revision(self.reply_directory)
   self._virtual_targets =
     TargetModel.list(self, { has_all = false, only_executable = false, query_sources = true })
+  local by_path = {}
+  if
+    self._virtual_targets
+    and self._virtual_targets:is_ok()
+    and self._virtual_targets.data.sources
+  then
+    for _, target in ipairs(self._virtual_targets.data.sources) do
+      local key = target.path:gsub("\\", "/"):lower()
+      by_path[key] = by_path[key] or {}
+      table.insert(by_path[key], { name = target.name, type = target.type })
+    end
+  end
+  self._virtual_targets_by_path = by_path
   self._virtual_targets_context = {
     cwd = self.cwd,
     reply_directory = self.reply_directory.filename,
     build_type = self.build_type,
     revision = revision,
   }
+end
+
+---@param path string?
+---@return table[]
+function Config:targets_for_source(path)
+  self:build_targets_with_sources()
+  if type(path) ~= "string" or not self._virtual_targets_by_path then
+    return {}
+  end
+  return self._virtual_targets_by_path[path:gsub("\\", "/"):lower()] or {}
 end
 
 ---@return cmake.Result

@@ -72,4 +72,13 @@ describe("versioned data-only sessions", function()
     session.save(cwd, config)
     assert.equals("previous", session.load(cwd).launch_target)
   end)
+
+  it("does not overwrite an existing higher-version session file on save", function()
+    vim.fn.mkdir(vim.fn.fnamemodify(path, ":h"), "p")
+    local payload = vim.json.encode({ version = 99, config = { launch_target = "future" } })
+    vim.fn.writefile({ payload }, path)
+    config.launch_target = "current"
+    session.save(cwd, config)
+    assert.same({ payload }, vim.fn.readfile(path))
+  end)
 end)

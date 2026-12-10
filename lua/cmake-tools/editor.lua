@@ -128,7 +128,7 @@ function M.create_regenerate_on_save_autocmd(context, api, current_context)
     return
   end
 
-  local cmake_files = file_picker.get_cmake_files()
+  local cmake_files = file_picker.get_cmake_files(config)
 
   local pattern = {}
   for _, item in ipairs(cmake_files) do
@@ -177,7 +177,7 @@ function M.create_regenerate_on_save_autocmd(context, api, current_context)
         local buf = vim.api.nvim_get_current_buf()
         -- Check if buffer is actually modified, and only if it is modified,
         -- execute the :CMakeGenerate, otherwise return. This is to avoid unnecessary regenerattion
-        if vim.api.nvim_buf_get_option(buf, "modified") then
+        if vim.bo[buf].modified then
           local snapshot = context:snapshot()
           vim.api.nvim_create_autocmd("BufWritePost", {
             group = group,
@@ -206,7 +206,9 @@ function M.register_autocmd(current_context, api, sync_config)
       if not context:switch(vim.loop.cwd()) then
         return
       end
-      sync_config()
+      if sync_config then
+        sync_config()
+      end
       clear_regenerate()
       if not api.is_cmake_project() then
         return
@@ -234,14 +236,7 @@ function M.register_autocmd(current_context, api, sync_config)
       callback = function(ev)
         local targets = {}
         if api.is_cmake_project() then
-          local all_targets = current_context().config:build_targets_with_sources()
-          if all_targets and all_targets:is_ok() and all_targets.data.sources then
-            for _, target in ipairs(all_targets.data.sources) do
-              if target.path:gsub("\\", "/"):lower() == ev.file:gsub("\\", "/"):lower() then
-                table.insert(targets, { name = target.name, type = target.type })
-              end
-            end
-          end
+          targets = current_context().config:targets_for_source(ev.file)
         end
         hints.show(ev.buf, targets)
       end,

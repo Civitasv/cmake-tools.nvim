@@ -189,4 +189,174 @@ describe("asynchronous workflow continuation", function()
     assert.equals(1, #results)
     assert.is_false(results[1]:is_ok())
   end)
+
+  it("handles unconfigured current-file commands without throwing", function()
+    vim.fn.delete(cmake.get_config():build_directory_path(), "rf")
+    vim.cmd("edit " .. vim.fn.fnameescape(dir .. "/a/main.c"))
+    cmake.run_current_file({ fargs = {} })
+    cmake.build_current_file({ fargs = {} })
+    cmake.debug_current_file({ fargs = {} })
+  end)
+
+  it("ignores stale current-file picker selections after project switch", function()
+    local selection
+    local runs = 0
+    local builds = 0
+    local debugs = 0
+    local orig_run = cmake.run
+    local orig_debug = cmake.debug
+    cmake.run = function()
+      runs = runs + 1
+    end
+    cmake.build = function()
+      builds = builds + 1
+    end
+    cmake.debug = function()
+      debugs = debugs + 1
+    end
+    local config = cmake.get_config()
+    local source = vim.fs.normalize(dir .. "/a/main.c")
+    local sources_result = require("cmake-tools.result"):new(require("cmake-tools.types").SUCCESS, {
+      sources = {
+        { path = source, type = "executable", name = "app1", display_name = "app1 (executable)" },
+        { path = source, type = "executable", name = "app2", display_name = "app2 (executable)" },
+      },
+    })
+    config.launch_targets_with_sources = function()
+      return sources_result
+    end
+    config.build_targets_with_sources = function()
+      return sources_result
+    end
+    vim.cmd("edit " .. vim.fn.fnameescape(source))
+    vim.ui.select = function(_, _, callback)
+      selection = callback
+    end
+
+    local ok, err = pcall(function()
+      cmake.run_current_file({ fargs = {} })
+      assert.is_function(selection)
+      local run_pick = selection
+      selection = nil
+      cmake.build_current_file({ fargs = {} })
+      local build_pick = selection
+      selection = nil
+      cmake.debug_current_file({ fargs = {} })
+      local debug_pick = selection
+
+      vim.cmd("cd " .. vim.fn.fnameescape(dir .. "/b"))
+      run_pick("app1 (executable)", 1)
+      build_pick("app1 (executable)", 1)
+      debug_pick("app1 (executable)", 1)
+
+      local drained = false
+      vim.schedule(function()
+        drained = true
+      end)
+      assert.is_true(vim.wait(5000, function()
+        return drained
+      end, 20))
+      assert.equals(0, runs)
+      assert.equals(0, builds)
+      assert.equals(0, debugs)
+    end)
+
+    cmake.run = orig_run
+    cmake.debug = orig_debug
+    assert.is_true(ok, err)
+  end)
+
+  it("auto-configures show_target_files without error and guards stale selection", function()
+    local saved_telescope = package.loaded.telescope
+    local file_picker = require("cmake-tools.file_picker")
+    local orig_show = file_picker.show_target_files
+    local shown = {}
+    local selection
+    package.loaded.telescope = { load_extension = function() end }
+    cmake.register_telescope_function()
+    file_picker.show_target_files = function(target)
+      table.insert(shown, target)
+    end
+    vim.ui.select = function(_, _, callback)
+      selection = callback
+    end
+
+    local ok, err = pcall(function()
+      local config = cmake.get_config()
+      vim.fn.delete(config:build_directory_path(), "rf")
+      cmake.show_target_files({ fargs = {} })
+      assert.is_function(pending)
+
+      -- Simulate configure creating build dir and codemodel targets
+      vim.fn.mkdir(config:build_directory_path(), "p")
+      config.build_targets = function()
+        return require("cmake-tools.result"):new(require("cmake-tools.types").SUCCESS, {
+          targets = { "all", "app" },
+          display_targets = { "all", "app (executable)" },
+        })
+      end
+      pending(success())
+      assert.is_function(selection)
+
+      -- Switching projects invalidates the delayed picker selection
+      vim.cmd("cd " .. vim.fn.fnameescape(dir .. "/b"))
+      selection("app (executable)", 1)
+      local drained = false
+      vim.schedule(function()
+        drained = true
+      end)
+      assert.is_true(vim.wait(5000, function()
+        return drained
+      end, 20))
+      assert.same({}, shown)
+    end)
+
+    file_picker.show_target_files = orig_show
+    package.loaded.telescope = saved_telescope
+    assert.is_true(ok, err)
+  end)
+
+  it("invokes callbacks on missing dap, quick_debug target errors, and active jobs", function()
+    package.loaded.dap = nil
+    local missing_dap_res
+    cmake.debug({ fargs = {} }, function(result)
+      missing_dap_res = result
+    end)
+    assert.is_not_nil(missing_dap_res)
+    assert.is_false(missing_dap_res:is_ok())
+
+    local quick_debug_res
+    cmake.quick_debug({ fargs = {} }, function(result)
+      quick_debug_res = result
+    end)
+    assert.is_not_nil(quick_debug_res)
+    assert.is_false(quick_debug_res:is_ok())
+
+    local has_active = utils.has_active_job
+    utils.has_active_job = function()
+      return true
+    end
+    local ok, err = pcall(function()
+      local test_res
+      cmake.run_test({ fargs = {} }, function(result)
+        test_res = result
+      end)
+      assert.equals(require("cmake-tools.types").ANOTHER_JOB_RUNNING, test_res.code)
+
+      package.loaded.dap = { run = function() end }
+      local debug_res
+      cmake.debug({ fargs = {} }, function(result)
+        debug_res = result
+      end)
+      assert.equals(require("cmake-tools.types").ANOTHER_JOB_RUNNING, debug_res.code)
+    end)
+    utils.has_active_job = has_active
+    assert.is_true(ok, err)
+  end)
+
+  it("executes :CMakeClean user command without passing command table as callback", function()
+    vim.cmd("runtime plugin/cmake-tools.lua")
+    vim.cmd("CMakeClean")
+    assert.equals(0, launches)
+  end)
 end)

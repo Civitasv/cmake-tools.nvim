@@ -3,9 +3,15 @@ local log = require("cmake-tools.log")
 
 local M = {}
 
-function M.get_files_from_target(target)
-  local cmake = require("cmake-tools")
-  local config = cmake.get_config()
+local function resolve_config(config)
+  if config ~= nil then
+    return config
+  end
+  return require("cmake-tools").get_config()
+end
+
+function M.get_files_from_target(target, config)
+  config = resolve_config(config)
 
   local info = config:get_code_model_target_info(target)
 
@@ -28,10 +34,9 @@ function M.get_files_from_target(target)
   return files
 end
 
-function M.get_source_files()
+function M.get_source_files(config)
   local files = {}
-  local cmake = require("cmake-tools")
-  local config = cmake.get_config()
+  config = resolve_config(config)
 
   local targets = config:get_codemodel_targets()
 
@@ -40,7 +45,7 @@ function M.get_source_files()
   end
 
   for _, target in pairs(targets.data) do
-    for _, v in pairs(M.get_files_from_target(target)) do
+    for _, v in pairs(M.get_files_from_target(target, config)) do
       files[v] = 1
     end
   end
@@ -53,10 +58,9 @@ function M.get_source_files()
   return result
 end
 
-function M.get_cmake_files()
+function M.get_cmake_files(config)
   local files = {}
-  local cmake = require("cmake-tools")
-  local config = cmake.get_config()
+  config = resolve_config(config)
 
   local cmakeFiles = config:get_cmake_files()
 
@@ -85,8 +89,7 @@ function M.get_cmake_files()
   return result
 end
 
-function M.show_target_files(target)
-  local cmake = require("cmake-tools")
+function M.show_target_files(target, config)
   local has_telescope, _ = pcall(require, "telescope")
   if not has_telescope then
     return
@@ -95,9 +98,7 @@ function M.show_target_files(target)
   local pickers = require("telescope.pickers")
   local make_entry = require("telescope.make_entry")
   local conf = require("telescope.config").values
-  local config = cmake.get_config()
-
-  log.info(vim.inspect(target))
+  config = resolve_config(config)
 
   local targets = config:get_codemodel_targets()
   if targets.code ~= Types.SUCCESS then
@@ -111,7 +112,7 @@ function M.show_target_files(target)
         .new({}, {
           prompt_title = target,
           finder = finders.new_table({
-            results = M.get_files_from_target(v),
+            results = M.get_files_from_target(v, config),
             entry_maker = make_entry.gen_from_file({}),
           }),
           sorter = conf.file_sorter({}),

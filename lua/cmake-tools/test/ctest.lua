@@ -5,9 +5,7 @@ local ctest = {
   job = nil,
 }
 
-function ctest.list_all_tests(build_dir, preset_name, callback)
-  local result = {}
-
+function ctest.list_all_tests(build_dir, preset_name, callback, ctest_command, cwd)
   local args
   if preset_name then
     args = { "--preset", preset_name, "--show-only=json-v1" }
@@ -16,17 +14,17 @@ function ctest.list_all_tests(build_dir, preset_name, callback)
   end
 
   ctest.job = Job:new({
-    command = "ctest",
+    command = ctest_command or "ctest",
     args = args,
+    cwd = cwd,
     on_exit = function(j, _, _)
       vim.schedule(function()
-        local json_data = ""
-
-        for _, v in pairs(j:result()) do
-          json_data = json_data .. v
+        local json_data = table.concat(j:result(), "")
+        local ok, result = pcall(vim.json.decode, json_data)
+        if not ok or type(result) ~= "table" or type(result.tests) ~= "table" then
+          callback({})
+          return
         end
-
-        result = vim.fn.json_decode(json_data)
 
         local tests = {}
         for _, item in ipairs(result.tests) do
@@ -70,7 +68,7 @@ function ctest.get_all_labels(tests)
   return labels
 end
 
-function ctest.run(ctest_command, env, config, opt)
+function ctest.run(ctest_command, env, config, opt, callback)
   opt = opt or {}
 
   local args = {}
@@ -94,7 +92,7 @@ function ctest.run(ctest_command, env, config, opt)
     table.insert(args, opt.args)
   end
 
-  utils.run(ctest_command, config.env_script, env, args, config.cwd, config.runner, nil)
+  utils.run(ctest_command, config.env_script, env, args, config.cwd, config.runner, callback)
 end
 
 function ctest.stop()

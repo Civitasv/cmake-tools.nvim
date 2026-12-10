@@ -118,4 +118,24 @@ describe("process and filesystem regressions", function()
     vim.api.nvim_buf_delete(buffer, { force = true })
     scratch.buffer = nil
   end)
+
+  it("ignores append after scratch buffer deletion and recreates on demand", function()
+    local scratch = require("cmake-tools.scratch")
+    scratch.create("quickfix", "terminal")
+    local first = scratch.buffer
+    vim.api.nvim_buf_delete(first, { force = true })
+    scratch.append("[EXECUTE]: after delete")
+    local drained = false
+    vim.schedule(function()
+      drained = true
+    end)
+    assert.is_true(vim.wait(5000, function()
+      return drained
+    end, 20))
+    scratch.create("quickfix", "terminal")
+    assert.is_true(vim.api.nvim_buf_is_valid(scratch.buffer))
+    assert.not_equals(first, scratch.buffer)
+    vim.api.nvim_buf_delete(scratch.buffer, { force = true })
+    scratch.buffer = nil
+  end)
 end)

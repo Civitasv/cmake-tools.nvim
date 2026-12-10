@@ -95,7 +95,7 @@ function _terminal.new_instance(term_name, opts, initial_command)
   -- Example: using a filter in 'hardtime.nvim' to make sure
   -- we can use chained hjkl keys in sucession in the terminal to scroll.
   -- It also makes it easier to get the terminals that are unique to cmake_tools
-  vim.api.nvim_buf_set_option(vim.api.nvim_get_current_buf(), "filetype", "cmake_tools_terminal")
+  vim.bo.filetype = "cmake_tools_terminal"
 
   _terminal.delete_scratch_buffers()
 
@@ -602,7 +602,7 @@ end
 local get_last_exit_code = function()
   local file = io.open(get_last_exit_code_file_path(), "r")
   if not file then
-    print("Could not find last tmp file conaining exit code")
+    log.warn("Could not find last tmp file containing exit code")
     return nil
   end
   local code = tonumber(file:read("*n"))
@@ -721,7 +721,7 @@ function _terminal.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output
     local update_function = "cmake_update_target"
 
     full_cmd = (final_env ~= "" and (final_env .. " ") or "") .. alias_name .. " " .. final_args
-    if not is_fish_shell and osys.islinux or osys.iswsl or osys.ismac then
+    if not is_fish_shell() and (osys.islinux or osys.iswsl or osys.ismac) then
       -- adding a space in front of the command prevents bash from recording the command in the history (if configured)
       full_cmd = " " .. full_cmd
     end
@@ -764,7 +764,7 @@ function _terminal.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output
         .. userEnvScript
         .. "clear"
 
-      if not is_fish_shell and osys.islinux or osys.iswsl or osys.ismac then
+      if not is_fish_shell() and (osys.islinux or osys.iswsl or osys.ismac) then
         -- adding a space in front of the command prevents bash from recording the command in the history (if configured)
         env_script = " " .. env_script
       end

@@ -12,6 +12,11 @@ local Path = require("plenary.path")
 local ctest = require("cmake-tools.test.ctest")
 
 local M = {}
+local unpack = table.unpack or unpack
+
+local function ensure_callback(callback)
+  return type(callback) == "function" and callback or function() end
+end
 
 ---@param config Config
 ---@param callback fun(result: cmake.Result)
@@ -54,7 +59,7 @@ end
 function M.clean(project, callback)
   local config = project.config
   local const = project.settings
-  callback = callback or function() end
+  callback = ensure_callback(callback)
   if M.check_active_job(config, callback) then
     return
   end
@@ -85,7 +90,7 @@ end
 function M.install(project, opt, callback)
   local config = project.config
   local const = project.settings
-  callback = callback or function() end
+  callback = ensure_callback(callback)
   if M.check_active_job(config, callback) then
     return
   end
@@ -108,30 +113,31 @@ end
 
 --- Discover and run CTest selections; generation and the current-project guard
 --- are supplied by the facade so delayed continuations cannot use a new project.
-function M.run_test(project, opt, callback, generate, continue_in_project)
-  local config = project.config
-  local const = project.settings
-  callback = callback or function() end
-  if utils.has_active_job(config.runner, config.executor) then
+function M.run_test(context, api, current_context, opt, callback)
+  local config = context.config
+  local const = context.settings
+  callback = ensure_callback(callback)
+  if M.check_active_job(config, callback) then
     return
   end
   if M.get_configuration(config, callback) == nil then
     return
   end
 
-  local snapshot = project:snapshot()
+  opt = opt or {}
+  local snapshot = context:snapshot()
   local ct = config:get_codemodel_targets()
   if not (config:has_build_directory()) or not (ct.code == Types.SUCCESS) then
     -- configure it
-    return generate({ bang = false, fargs = {} }, function(result)
-      if not continue_in_project(snapshot, callback, result) then
+    return api.generate({ bang = false, fargs = {} }, function(result)
+      if not M.continue_in_project(current_context(), snapshot, callback, result) then
         return
       end
       if result:is_ok() then
         if
           config:has_build_directory() and config:get_codemodel_targets().code == Types.SUCCESS
         then
-          M.run_test(project, opt, callback, generate, continue_in_project)
+          M.run_test(context, api, current_context, opt, callback)
         else
           callback(Result:new_error(Types.NOT_CONFIGURED, "No CMake codemodel after configure"))
         end
@@ -151,10 +157,10 @@ function M.run_test(project, opt, callback, generate, continue_in_project)
     end
   end
   local build_dir = config:build_directory_path()
-  local test_project = project:snapshot(true)
+  local test_project = context:snapshot(true)
 
   ctest.list_all_tests(build_dir, preset_name, function(all_tests)
-    if not continue_in_project(test_project, callback) then
+    if not M.continue_in_project(current_context(), test_project, callback) then
       return
     end
     if #all_tests == 0 then
@@ -201,7 +207,7 @@ function M.run_test(project, opt, callback, generate, continue_in_project)
     end
 
     vim.ui.select(display, { prompt = "select test to run" }, function(choice, idx)
-      if not continue_in_project(test_project, callback) then
+      if not M.continue_in_project(current_context(), test_project, callback) then
         return
       end
       if not idx then
@@ -220,15 +226,15 @@ function M.run_test(project, opt, callback, generate, continue_in_project)
         run_opt.test_name = selected.name
       end
 
-      ctest.run(const.ctest_command, env, config, run_opt)
+      ctest.run(const.ctest_command, env, config, run_opt, callback)
     end)
-  end)
+  end, const.ctest_command, config.cwd)
 end
 
 function M.generate(context, api, current_context, opt, callback)
   local config = context.config
   local const = context.settings
-  callback = callback or function() end
+  callback = ensure_callback(callback)
   if M.check_active_job(config, callback) then
     return
   end
@@ -438,7 +444,7 @@ end
 function M.build(context, api, current_context, opt, callback)
   local config = context.config
   local const = context.settings
-  callback = callback or function() end
+  callback = ensure_callback(callback)
   if M.check_active_job(config, callback) then
     return
   end
@@ -567,7 +573,7 @@ end
 
 function M.run(context, api, current_context, opt, callback)
   local config = context.config
-  callback = callback or function() end
+  callback = ensure_callback(callback)
   if M.check_active_job(config, callback) then
     return
   end
@@ -667,7 +673,7 @@ end
 
 function M.quick_build(context, api, current_context, opt, callback)
   local config = context.config
-  callback = callback or function() end
+  callback = ensure_callback(callback)
   local project = context:snapshot()
   -- if no target was supplied, query via ui select
   if opt.fargs[1] == nil then
@@ -716,7 +722,7 @@ end
 
 function M.quick_run(context, api, current_context, opt, callback)
   local config = context.config
-  callback = callback or function() end
+  callback = ensure_callback(callback)
   local project = context:snapshot()
   -- if no target was supplied, query via ui select
   if opt.fargs[1] == nil then
@@ -769,15 +775,17 @@ end
 function M.debug(context, api, current_context, opt, callback)
   local config = context.config
   local const = context.settings
-  callback = callback or function() end
+  callback = ensure_callback(callback)
   local project = context:snapshot()
   -- nvim-dap may be loaded after cmake-tools, so require it lazily
   local has_nvim_dap, dap = pcall(require, "dap")
   if not has_nvim_dap then
-    return log.error("nvim-dap is required for debugging, but it could not be loaded")
+    local message = "nvim-dap is required for debugging, but it could not be loaded"
+    log.error(message)
+    return callback(Result:new_error(Types.CMAKE_RUN_FAILED, message))
   end
 
-  if utils.has_active_job(config.runner, config.executor) then
+  if M.check_active_job(config, callback) then
     return
   end
 
@@ -919,11 +927,13 @@ end
 
 function M.quick_debug(context, api, current_context, opt, callback)
   local config = context.config
-  callback = callback or function() end
+  callback = ensure_callback(callback)
   local project = context:snapshot()
+  opt = opt or {}
+  opt.fargs = opt.fargs or {}
   -- if no target was supplied, query via ui select
   if opt.fargs[1] == nil then
-    if utils.has_active_job(config.runner, config.executor) then
+    if M.check_active_job(config, callback) then
       return
     end
 
@@ -942,6 +952,9 @@ function M.quick_debug(context, api, current_context, opt, callback)
     end
 
     local targets_res = config:launch_targets()
+    if not targets_res:is_ok() then
+      return callback(targets_res)
+    end
     local targets, display_targets = targets_res.data.targets, targets_res.data.display_targets
 
     vim.ui.select(
@@ -952,6 +965,9 @@ function M.quick_debug(context, api, current_context, opt, callback)
           return
         end
         if not idx then
+          callback(
+            Result:new_error(Types.NOT_SELECT_LAUNCH_TARGET, "No target selected: cancelled")
+          )
           return
         end
         api.debug({ target = targets[idx] }, callback)

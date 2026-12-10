@@ -129,4 +129,34 @@ describe("editor autocmd ownership", function()
     vim.fn.delete(dir, "rf")
     assert.equals(1, count)
   end)
+
+  it("indexes target sources by normalized path for source hint lookups", function()
+    local const = require("cmake-tools.const")
+    local Config = require("cmake-tools.config")
+    local Result = require("cmake-tools.result")
+    local Types = require("cmake-tools.types")
+    local config = Config:new(const)
+    local source = config.cwd .. "/src/Main.cpp"
+    config.get_codemodel_targets = function()
+      return Result:new(Types.SUCCESS, {
+        { name = "app", jsonFile = "app.json" },
+        { name = "lib", jsonFile = "lib.json" },
+      })
+    end
+    config.get_code_model_target_info = function(_, target)
+      return {
+        name = target.name,
+        type = target.name == "app" and "EXECUTABLE" or "STATIC_LIBRARY",
+        paths = { build = "." },
+        artifacts = target.name == "app" and { { path = "app" } } or nil,
+        sources = { { path = "src/Main.cpp" } },
+      }
+    end
+
+    assert.same({
+      { name = "app", type = "executable" },
+      { name = "lib", type = "static library" },
+    }, config:targets_for_source(source))
+    assert.same({}, config:targets_for_source(config.cwd .. "/other.cpp"))
+  end)
 end)

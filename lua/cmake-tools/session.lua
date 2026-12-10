@@ -266,6 +266,20 @@ function session.save(cwd, config)
   init_cache()
 
   local path = get_current_path(cwd)
+  if utils.file_exists(path) then
+    local ok, existing = pcall(function()
+      return vim.json.decode(table.concat(vim.fn.readfile(path), "\n"))
+    end)
+    if
+      ok
+      and type(existing) == "table"
+      and type(existing.version) == "number"
+      and existing.version > 1
+    then
+      log.warn("Refusing to overwrite newer session version " .. existing.version .. ": " .. path)
+      return
+    end
+  end
 
   local dirty_base_settings = get_dirty_fields(config.base_settings, default_config.base_settings)
 
