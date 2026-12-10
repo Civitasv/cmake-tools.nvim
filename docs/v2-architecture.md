@@ -1,0 +1,76 @@
+# v2 architecture specification
+
+Status: staged implementation in PR #418; draft until all required evidence is
+reviewed. Baseline: v1 9b6b06f8; regression/fix HEAD 527cc21f. This document is
+a plan, not a claim of completed work. Keep it short and move durable behavior
+contracts into module documentation and tests when implemented.
+
+## Goals and non-goals
+
+- Preserve README setup options, public Lua API, command names/options, return
+  and callback behavior, target selection, session restoration and optional backends.
+- Keep Lua and Neovim native mechanisms; no new runtime dependency, DI container,
+  event bus, scheduler framework, or rewrite. Keep single active task policy
+  unless a separate feature contract is approved.
+- Separate project state, CMake model, workflow, process and editor integration.
+  Explicit dependencies and small behavior-oriented tests are more important
+  than file count or arbitrary LOC targets.
+- Minimum Neovim support stays unchanged until a separately approved migration.
+  No changes to supported backends by silent fallback.
+
+## Contracts and implementation sequence
+
+| Stage | Scope and implementation | Executable acceptance / stop condition |
+| --- | --- | --- |
+| 01 Baseline | Complete existing regression matrix; fix Windows terminal and CI environment; pin test dependencies; bound suites; aggregate all lanes | Existing 37 regular suites plus native Windows, real optional plugins, GDB, ARM, LSP, minimum-version probes, format; all required checks green; document actual gaps |
+| 02 Project context | Introduce explicit source root, editor cwd, settings, mutable selections, build directory and revision; snapshot inputs at task start; centralized project change and save/restore | A→B and A→B→A; source/build directory changes within same object; selection cancellation; old callbacks never publish into new context; old completion exactly once; no accidental second task |
+| 03 Process lifecycle | Single internal ProcessSpec (cmd, argv, cwd, env, env_script, role); one coordinator for run/execute; normalize completion and error; keep existing adapter interface through compatibility wrappers | Success/nonzero/spawn failure/cancel/duplicate and late completion; same backend for both roles; real process argv/env/cwd; no false success from unsupported completion; user-visible result compatibility |
+| 04 CMake model | Separate File API query/read/validation, selected configuration and targets from project settings; coherent snapshot keyed by reply/build root/config; invalidate after external regeneration and selection changes | Real single/multi-config CMake; stale/missing/malformed index, target reply, artifacts and sources; absolute/relative paths; target and source mapping; no unhandled parse exceptions; cache invalidation |
+| 05 Workflow | Extract configure/build/run/clean/install/test/debug orchestration into focused functions using explicit context; init.lua remains API facade; keep opts and callbacks | Existing public API and end-to-end suites; unconfigured configure→build→run; bang; preset selection and cancel; failure stops chain; exactly once completion; current-file ambiguity |
+| 06 Editor integrations | Extract autocmd ownership, DAP, LSP, Telescope, settings UI as needed; register/unregister idempotently; guard optional dependencies | Lazy loading and repeated setup; project switch; real optional plugins; GDB breakpoint; native/legacy LSP restart; picker selection/cancellation; no obsolete watchers |
+| 07 Session | Versioned data-only format, validate keys/types, atomic replacement; migrate trusted legacy session without silently losing settings; retain legacy read compatibility until reviewed | Round trip, corruption, schema/version, collision, list override, failed write, legacy migration, Windows paths; no execution of new session files |
+| 08 Shell/fs/environment | Centralize platform path and argv semantics; avoid string concatenation except at actual shell boundaries; retain env setup scripts and aliases with capability limits | Spaces, Unicode, quotes, empty args, shell metacharacters, cwd, env and exit codes on supported shells; symlink and copy; no regression in documented options |
+| 09 Performance | Measure startup, repeated target queries and large projects; lazy-load only needed plugins where compatible | Reproducible benchmark with baseline, no stale data, no regressions in real workflow; do not invent performance targets without measurements |
+| 10 Release | Review public API and configuration compatibility, regression matrix, support matrix, migration instructions and remaining defects | Latest HEAD ci-required success, actual supported version evidence, reviewed exceptions and maintainer approval; no merge or release otherwise |
+
+## Dependency rules
+
+- Public commands and Lua API call workflows and editor entry points.
+- Workflow takes project context explicitly and consumes CMake model/process
+  APIs. Model and process do not depend on public init.lua.
+- Project owns current state and context revision; sessions persist only
+  serializable user selections/settings, never process handles or caches.
+- Process dispatches to backends. Backend capability and completion must be
+  honest: Vimux currently reports submission as success, not process success.
+  Preserve documented legacy behavior at the public boundary while defining
+  a truthful internal submission/completion distinction; any breaking behavior
+  change needs explicit approval. Do not require every backend to support
+  every capability.
+- Integrations depend on public/context/model APIs rather than private mutable
+  globals; no circular dependencies introduced.
+- Prefer extraction into existing modules before adding new files. No module
+  solely to forward one call except public compatibility facades.
+
+## TDD and delivery gates
+
+For a bug, first record a meaningful Red against unchanged production behavior.
+For a refactor, first record green characterization evidence, then extract
+without modifying assertions. Keep tests named by behavior, not phase/PR number.
+Focused tests precede full checks; preserve real integration assertions.
+Each stage must state commands run, commit/run IDs, skipped checks, limitations,
+and compatibility impacts. Do not represent a submitted fix as verified.
+Broad production refactoring remains blocked while the baseline is red or
+remaining matrix obligations lack executable evidence or reviewed exceptions.
+Each stage should be a reviewable commit or batch on v2. Do not force-push,
+merge, publish, raise minimum Neovim version, or alter branch protection
+without explicit maintainer approval.
+
+## Initial evidence
+
+At 527cc21f, run 48547043976 finished 13/15 successful, with APT failure on Linux
+stable and native Windows cmd terminal completion failure. The latter is an
+existing Red and must pass with unchanged assertions. The first follow-up
+attempt sends CR (terminal Enter) instead of CRLF on Windows; it is a hypothesis,
+not a confirmed root cause. No local Neovim or Windows execution is available
+in this editing environment; GitHub CI must verify it. The refactor gate stays
+closed. Remaining gaps are enumerated in regression-matrix.md.

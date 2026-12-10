@@ -3,8 +3,10 @@
 ## v2 objective
 
 Make the existing plugin safe to evolve, without adding AI features to the plugin.
-The first v2 PR is a test-only baseline against v1 commit
-`9b6b06f80d22c16080cc2efd06c63e9fe852e609`. Production refactoring is deferred.
+PR #418 began with characterization against v1 commit
+`9b6b06f80d22c16080cc2efd06c63e9fe852e609` and now includes defect fixes.
+See [v2 architecture specification](v2-architecture.md) for the staged evolution.
+Production refactoring is gated by verified regression evidence.
 
 ## Evidence loop
 
@@ -23,7 +25,7 @@ Use four layers:
 
 ## Commands
 
-Install Neovim, CMake, Ninja and a C compiler. From the repository root:
+Install Neovim, CMake, Ninja, a C/C++ compiler and GNU coreutils (timeout or gtimeout). From the repository root:
 ```sh
 make test
 ./scripts/test tests/core_contract_spec.lua
@@ -32,11 +34,13 @@ stylua --check -f ./stylua.toml .
 ```
 
 The test launcher runs each suite in its own disposable HOME and XDG directories
-and fails for nonzero Neovim exit status or missing/failing Plenary summaries. Tests must not silently
-skip a missing tool. CI runs the complete regular suite on Linux (0.11.5 and stable) and macOS
-(stable), plus native Windows smoke, pinned real optional integrations and
-explicit Red verification. These are test lanes, not a change to minimum
-supported Neovim. Complete the remaining platform obligations before release. See [regression matrix](regression-matrix.md) for unresolved coverage.
+and bounds each suite to 90 seconds, with a 5-second forced termination grace period.
+It fails for nonzero Neovim exit status or missing/failing Plenary summaries.
+Plenary is pinned in scripts/plenary-revision. Tests must not silently skip a missing tool.
+CI runs the complete regular suite on Linux (0.11.5, stable and nightly) and macOS
+(stable), plus sharded Windows regression tests, pinned real optional integrations,
+real GDB, ARM and legacy/native LSP. The ci-required job requires every lane to succeed.
+These are test lanes, not a change to minimum supported Neovim. Complete the remaining platform obligations before release. See [regression matrix](regression-matrix.md) for unresolved coverage.
 
 ## Definition of done
 
@@ -54,8 +58,7 @@ with tmux and Python 3 installed. The separate CI lane loads pinned real plugins
 The DAP peer is a deterministic protocol fixture, not an actual debugger.
 
 On Windows, run `./scripts/test-windows.ps1 tests/integration/windows_workflow.lua`
-from a developer PowerShell with the MSVC toolchain and Ninja. This is a focused
-Windows workflow lane, not yet a port of the whole POSIX regression suite.
+from a developer PowerShell with the MSVC toolchain and Ninja. This command runs the focused Windows workflow; CI also runs the native regression shards.
 
 The native Windows job discovers every regular suite except the POSIX shell
 terminal suite, which requires its own native Windows backend equivalent.
@@ -67,6 +70,5 @@ Windows normal tests are sharded by sorted file paths and each suite has a
 90-second bounded process timeout and a separate output drain deadline. The
 POSIX native terminal suite is replaced on Windows by a native cmd.exe suite.
 Nightly runs the complete POSIX suite. The documented minimum 0.7.2 runs an
-initialization test plus a narrowly verified database-copy Red; this is not
-proof of complete 0.7 compatibility. Real GDB breakpoint/continue and real
+initialization and database-copy tests; this is not proof of complete 0.7 compatibility. Real GDB breakpoint/continue and real
 LSP client integration have their own jobs.

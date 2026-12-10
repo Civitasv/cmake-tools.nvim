@@ -1,5 +1,20 @@
 # v2 regression matrix
 
+## Current verification versus historical evidence
+
+At commit `527cc21f`, [run 48547043976](https://github.com/Civitasv/cmake-tools.nvim/actions/runs/48547043976)
+completed with 13 successful jobs and two failures: Linux stable failed before
+testing (APT package discovery); Windows shard 1 failed the native cmd terminal
+completion contract. The other Windows shards, macOS, Linux 0.11.5/nightly,
+format, real optional plugins, real debugger, ARM, both LSP lanes, and minimum
+version probes passed. The branch is not fully green. The 37 regular suites
+are an inventory, not a coverage percentage. Subsequent fixes require fresh CI.
+
+The table below records historical v1 Red labels and outstanding obligations,
+not assertions that a promoted regression is still failing today. See
+[known defects](known-defects.md) for the promoted tests and
+[v2 architecture specification](v2-architecture.md) for the gates.
+
 **Fix batch:** All 19 recorded Red contracts have been promoted to mandatory passing tests. The historical baseline evidence below describes v1, not the current fix status. Full CI must confirm the fix batch before the gate opens.
 
 Baseline production code: v1 master `9b6b06f8`.

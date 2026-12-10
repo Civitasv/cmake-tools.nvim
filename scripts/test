@@ -1,6 +1,14 @@
 #!/bin/bash
 # Run each suite in an isolated editor environment and preserve its exit status.
 set -euo pipefail
+if command -v timeout >/dev/null 2>&1; then
+  timeout_cmd=timeout
+elif command -v gtimeout >/dev/null 2>&1; then
+  timeout_cmd=gtimeout
+else
+  echo "GNU timeout is required (install coreutils)." >&2
+  exit 1
+fi
 sandbox=$(mktemp -d)
 sandbox=$(cd "$sandbox" && pwd -P)
 trap 'rm -rf "$sandbox"' EXIT
@@ -20,15 +28,16 @@ run_file() {
     XDG_CONFIG_HOME="$suite/config" \
     TMPDIR="$suite/tmp" \
     CMAKE_TOOLS_TEST_FILE="$file" \
-    nvim --headless --noplugin -i NONE -u tests/minimal_init.vim \
+    "$timeout_cmd" --kill-after=5s 90s nvim --headless --noplugin -i NONE -u tests/minimal_init.vim \
       -c 'lua require("plenary.busted").run(vim.env.CMAKE_TOOLS_TEST_FILE)' 2>&1 | tee "$suite/test.log"; then
     return 1
   fi
   awk '
     { gsub(sprintf("%c",27) "\\[[0-9;]*m", ""); sub(/\r$/, "") }
-    /Success[[:space:]]*:/ { suites++; successes += $NF }
-    /(Errors|Failed)[[:space:]]*:/ { if ($NF != 0) failed = 1 }
-    END { if (suites != 1 || successes == 0 || failed) exit 1 }
+    /^Success[[:space:]]*:/ { suites++; successes += $NF }
+    /^Errors[[:space:]]*:/ { errors++; if ($NF != 0) failed = 1 }
+    /^Failed[[:space:]]*:/ { failures++; if ($NF != 0) failed = 1 }
+    END { if (suites != 1 || successes == 0 || errors != 1 || failures != 1 || failed) exit 1 }
   ' "$suite/test.log"
 }
 

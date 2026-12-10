@@ -2,13 +2,7 @@ name: Main
 on:
   push:
     branches: [master]
-    paths-ignore:
-      - '**.md'
-      - '.gitignore'
   pull_request:
-    paths-ignore:
-      - '**.md'
-      - '.gitignore'
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -48,13 +42,16 @@ jobs:
       - name: Prepare Linux CMake toolchain
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get -o Acquire::Retries=3 install -y cmake ninja-build build-essential
+          if ! command -v cmake || ! command -v ctest || ! command -v ninja || ! command -v cc || ! command -v c++; then
+            sudo apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
+            sudo apt-get -o Acquire::Retries=3 install -y cmake ninja-build build-essential
+          fi
       - name: Prepare macOS CMake toolchain
         if: runner.os == 'macOS'
         run: |
           command -v cmake || brew install cmake
           command -v ninja || brew install ninja
+          command -v gtimeout || brew install coreutils
       - name: Run tests
         run: |
           nvim --version
@@ -74,7 +71,7 @@ jobs:
           neovim: true
       - name: Prepare dependencies
         run: |
-          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
           sudo apt-get -o Acquire::Retries=3 install -y cmake ninja-build build-essential tmux python3
           make deps/plenary.nvim
           ./scripts/test-plugin-deps
@@ -106,7 +103,13 @@ jobs:
         run: |
           cmake --version
           ninja --version
-          git clone --depth 1 https://github.com/nvim-lua/plenary.nvim.git deps/plenary.nvim
+          $revision = (Get-Content scripts/plenary-revision).Trim()
+          git init -q deps/plenary.nvim
+          git -C deps/plenary.nvim remote add origin https://github.com/nvim-lua/plenary.nvim.git
+          git -C deps/plenary.nvim fetch --depth 1 origin $revision
+          if ($LASTEXITCODE -ne 0) { throw "Unable to fetch pinned Plenary" }
+          git -C deps/plenary.nvim checkout --detach $revision
+          if ($LASTEXITCODE -ne 0) { throw "Unable to checkout pinned Plenary" }
       - name: Run native Windows regression suites
         shell: pwsh
         run: |
@@ -156,7 +159,7 @@ jobs:
           neovim: true
       - name: Prepare toolchain and dependencies
         run: |
-          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
           sudo apt-get -o Acquire::Retries=3 install -y cmake ninja-build build-essential gdb
           make deps/plenary.nvim
           ./scripts/test-plugin-deps
@@ -189,7 +192,20 @@ jobs:
           neovim: true
       - name: Prepare cross toolchain
         run: |
-          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
           sudo apt-get -o Acquire::Retries=3 install -y cmake ninja-build gcc-arm-linux-gnueabihf
           make deps/plenary.nvim
       - run: ./scripts/test tests/integration/cross_toolchain.lua
+
+  ci-required:
+    name: ci-required
+    runs-on: ubuntu-latest
+    if: ${{ always() }}
+    needs: [format, tests, optional-plugins, windows, lsp-legacy, lsp-native, real-debugger, minimum-version, cross-toolchain]
+    steps:
+      - name: Require every validation lane to succeed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq 'map_values(.result)'
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success")'

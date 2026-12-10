@@ -158,7 +158,8 @@ end
 function _terminal.send_data_to_terminal(buffer_idx, cmd, opts)
   if not opts or not opts.do_not_add_newline then
     if osys.iswin32 then
-      cmd = cmd .. " \r\n"
+      -- ConPTY input is a terminal keystroke stream, not a text file.
+      cmd = cmd .. "\r"
     elseif osys.ismac then
       cmd = cmd .. " \n"
     elseif osys.islinux then
