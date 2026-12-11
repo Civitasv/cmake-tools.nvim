@@ -1,0 +1,26 @@
+describe("selected build target artifact contract", function()
+  it("resolves a single selected target represented as a list", function()
+    local Config = require("cmake-tools.config")
+    local Result = require("cmake-tools.result")
+    local Types = require("cmake-tools.types")
+    local dir = vim.fn.tempname()
+    vim.fn.mkdir(dir, "p")
+    local config = Config:new(require("cmake-tools.const"))
+    config:update_build_dir(dir)
+    config.build_target = { "app" }
+    config.get_codemodel_targets = function()
+      return Result:new(Types.SUCCESS, { { name = "app" } })
+    end
+    config.get_code_model_target_info = function()
+      return { artifacts = { { path = "app" } } }
+    end
+    vim.fn.writefile({ "fixture" }, dir .. "/app")
+    local ok, result = pcall(function()
+      return config:get_build_target()
+    end)
+    vim.fn.delete(dir, "rf")
+    assert.is_true(ok, "RED: selected target list: " .. tostring(result))
+    assert.is_true(result:is_ok())
+    assert.equals(vim.fs.normalize(dir .. "/app"), vim.fs.normalize(result.data))
+  end)
+end)

@@ -4,7 +4,7 @@ local scratch = {
 }
 
 function scratch.create(executor, runner)
-  if scratch.buffer ~= nil then
+  if scratch.buffer ~= nil and vim.api.nvim_buf_is_valid(scratch.buffer) then
     return
   end
 
@@ -14,12 +14,14 @@ function scratch.create(executor, runner)
     "THIS IS A SCRATCH BUFFER FOR cmake-tools.nvim, YOU CAN SEE WHICH COMMAND THIS PLUGIN EXECUTES HERE.",
     "EXECUTOR: " .. executor .. " RUNNER: " .. runner,
   })
-  vim.api.nvim_buf_set_option(scratch.buffer, "buflisted", true)
+  vim.bo[scratch.buffer].buflisted = true
 end
 
 function scratch.append(cmd)
   vim.schedule(function()
-    vim.api.nvim_buf_set_lines(scratch.buffer, -1, -1, false, { cmd })
+    if scratch.buffer and vim.api.nvim_buf_is_valid(scratch.buffer) then
+      vim.api.nvim_buf_set_lines(scratch.buffer, -1, -1, false, { cmd })
+    end
   end)
 end
 

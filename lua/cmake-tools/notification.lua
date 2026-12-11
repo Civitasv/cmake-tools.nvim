@@ -1,6 +1,16 @@
-local has_notify, notify = pcall(require, "notify")
+local function get_notify()
+  local has_notify, notify = pcall(require, "notify")
+  if has_notify then
+    return notify
+  end
+  return nil
+end
 
 local function render(self)
+  local notify = get_notify()
+  if not notify then
+    return
+  end
   if self.closed then
     self.opts.replace = nil
   else
@@ -25,9 +35,9 @@ function Notification:new(type)
 
   instance.spinner_idx = 1
   instance.closed = true
-  instance.enabled = has_notify and config[type].enabled
+  instance.enabled = get_notify() ~= nil and config[type] ~= nil and config[type].enabled or false
 
-  instance.spinnerTimer = vim.loop.new_timer()
+  instance.spinnerTimer = vim.uv.new_timer()
 
   return instance
 end
@@ -52,7 +62,16 @@ end
 
 function Notification:stopSpinner()
   self.spinnerRunning = false
-  self.spinnerTimer:stop()
+  if self.spinnerTimer and not self.spinnerTimer:is_closing() then
+    self.spinnerTimer:stop()
+  end
+end
+
+function Notification:close()
+  self:stopSpinner()
+  if self.spinnerTimer and not self.spinnerTimer:is_closing() then
+    self.spinnerTimer:close()
+  end
 end
 
 function Notification:notify(msg, level, opts)

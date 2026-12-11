@@ -22,7 +22,7 @@ local const = {
     -- lsp:       this will automatically set compile commands file location using lsp
     -- none:      this will make this option ignored
     ---@type string|fun(): string
-    target = vim.loop.cwd, -- path or function returning path to directory, this is used only if action == "soft_link" or action == "copy"
+    target = vim.uv.cwd, -- path or function returning path to directory, this is used only if action == "soft_link" or action == "copy"
   },
   cmake_kits_path = nil, -- this is used to specify global cmake kits path, see CMakeKits for detailed usage
   cmake_variants_message = {
@@ -144,25 +144,27 @@ local const = {
   cmake_use_scratch_buffer = false, -- A buffer that shows what cmake-tools has done
 }
 
+local defaults = vim.deepcopy(const)
+
 local const_mt = {}
 const_mt.__index = const_mt
 
 --- Setup const with user-provided values
----@param values Const user configuration overrides
+---@param values? Const user configuration overrides
 function const_mt.setup(values)
-  local merged = vim.tbl_deep_extend("force", const, values)
+  local merged = vim.tbl_deep_extend("force", vim.deepcopy(defaults), values or {})
   for k, v in pairs(merged) do
     const[k] = v
   end
 
   const.cmake_executor.opts = vim.tbl_deep_extend(
     "force",
-    const.cmake_executor.default_opts[const.cmake_executor.name],
+    vim.deepcopy(const.cmake_executor.default_opts[const.cmake_executor.name] or {}),
     const.cmake_executor.opts or {}
   )
   const.cmake_runner.opts = vim.tbl_deep_extend(
     "force",
-    const.cmake_runner.default_opts[const.cmake_runner.name],
+    vim.deepcopy(const.cmake_runner.default_opts[const.cmake_runner.name] or {}),
     const.cmake_runner.opts or {}
   )
 end

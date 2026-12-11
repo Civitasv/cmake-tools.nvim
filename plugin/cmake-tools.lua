@@ -1,14 +1,28 @@
---- The cmake-tools plugin for neovim v0.7.0+.
+--- The cmake-tools plugin for neovim v0.10.0+.
 -- This plugin is intended to support cmake integration in neovim.
 
-local cmake_tools = require("cmake-tools")
+local function call_cmake(fn, fixed_arg)
+  return function(opts)
+    local cmake_tools = require("cmake-tools")
+    if fixed_arg ~= nil then
+      return cmake_tools[fn](fixed_arg)
+    end
+    return cmake_tools[fn](opts)
+  end
+end
+
+local function call_cmake_noargs(fn)
+  return function()
+    return require("cmake-tools")[fn]()
+  end
+end
 
 ---------------- Commands ------------------
 
 --- CMake
 vim.api.nvim_create_user_command(
   "CMakeGenerate", -- name
-  cmake_tools.generate, -- command
+  call_cmake("generate"), -- command
   { -- opts
     nargs = "*",
     bang = true,
@@ -19,7 +33,7 @@ vim.api.nvim_create_user_command(
 --- CMake clean
 vim.api.nvim_create_user_command(
   "CMakeClean", -- name
-  cmake_tools.clean, -- command
+  call_cmake_noargs("clean"), -- command
   { -- opts
     nargs = 0,
     desc = "Clean CMake result",
@@ -29,7 +43,7 @@ vim.api.nvim_create_user_command(
 --- CMake build
 vim.api.nvim_create_user_command(
   "CMakeBuild", -- name
-  cmake_tools.build, -- command
+  call_cmake("build"), -- command
   { -- opts
     nargs = "*",
     bang = true,
@@ -40,7 +54,7 @@ vim.api.nvim_create_user_command(
 --- CMake quick build
 vim.api.nvim_create_user_command(
   "CMakeQuickBuild", -- name
-  cmake_tools.quick_build, -- command
+  call_cmake("quick_build"), -- command
   { -- opts
     nargs = "?",
     desc = "CMake quick build",
@@ -50,7 +64,7 @@ vim.api.nvim_create_user_command(
 --- CMake install
 vim.api.nvim_create_user_command(
   "CMakeInstall", -- name
-  cmake_tools.install, -- command
+  call_cmake("install"), -- command
   { -- opts
     nargs = "*",
     desc = "CMake install",
@@ -59,14 +73,14 @@ vim.api.nvim_create_user_command(
 --- CMake stop
 vim.api.nvim_create_user_command(
   "CMakeStopExecutor", -- name
-  cmake_tools.stop_executor, -- command
+  call_cmake_noargs("stop_executor"), -- command
   { -- opts
     desc = "CMake stop executor",
   }
 )
 vim.api.nvim_create_user_command(
   "CMakeStopRunner", -- name
-  cmake_tools.stop_runner, -- command
+  call_cmake_noargs("stop_runner"), -- command
   { -- opts
     desc = "CMake stop runner",
   }
@@ -75,7 +89,7 @@ vim.api.nvim_create_user_command(
 --- CMake close executor
 vim.api.nvim_create_user_command(
   "CMakeCloseExecutor", -- name
-  cmake_tools.close_executor, -- command
+  call_cmake_noargs("close_executor"), -- command
   { -- opts
     desc = "Close CMake executor window",
   }
@@ -84,7 +98,7 @@ vim.api.nvim_create_user_command(
 --- CMake close runner
 vim.api.nvim_create_user_command(
   "CMakeCloseRunner", -- name
-  cmake_tools.close_runner, -- command
+  call_cmake_noargs("close_runner"), -- command
   { -- opts
     desc = "Close CMake runner window",
   }
@@ -93,7 +107,7 @@ vim.api.nvim_create_user_command(
 --- CMake open executor
 vim.api.nvim_create_user_command(
   "CMakeOpenExecutor", -- name
-  cmake_tools.open_executor, -- command
+  call_cmake_noargs("open_executor"), -- command
   { -- opts
     desc = "Open CMake executor window",
   }
@@ -102,7 +116,7 @@ vim.api.nvim_create_user_command(
 --- CMake open runner
 vim.api.nvim_create_user_command(
   "CMakeOpenRunner", -- name
-  cmake_tools.open_runner, -- command
+  call_cmake_noargs("open_runner"), -- command
   { -- opts
     desc = "Open CMake runner window",
   }
@@ -111,7 +125,7 @@ vim.api.nvim_create_user_command(
 --- CMake open cache
 vim.api.nvim_create_user_command(
   "CMakeOpenCache", -- name
-  cmake_tools.open_cache, -- command
+  call_cmake_noargs("open_cache"), -- command
   { -- opts
     desc = "Open CMakeCache.txt",
   }
@@ -120,7 +134,7 @@ vim.api.nvim_create_user_command(
 --- CMake run
 vim.api.nvim_create_user_command(
   "CMakeRun", -- name
-  cmake_tools.run, -- command
+  call_cmake("run"), -- command
   { -- opts
     nargs = "*",
     desc = "CMake run",
@@ -130,7 +144,7 @@ vim.api.nvim_create_user_command(
 --- CMake quick run
 vim.api.nvim_create_user_command(
   "CMakeQuickRun", -- name
-  cmake_tools.quick_run, -- command
+  call_cmake("quick_run"), -- command
   { -- opts
     nargs = "*",
     desc = "CMake quick run",
@@ -140,7 +154,7 @@ vim.api.nvim_create_user_command(
 --- CMake run current file
 vim.api.nvim_create_user_command(
   "CMakeRunCurrentFile", -- name
-  cmake_tools.run_current_file, -- command
+  call_cmake("run_current_file"), -- command
   { -- opts
     nargs = "*",
     desc = "CMake run current file",
@@ -150,7 +164,7 @@ vim.api.nvim_create_user_command(
 --- CMake build current file
 vim.api.nvim_create_user_command(
   "CMakeBuildCurrentFile", -- name
-  cmake_tools.build_current_file, -- command
+  call_cmake("build_current_file"), -- command
   { -- opts
     nargs = "*",
     desc = "CMake build current file",
@@ -160,7 +174,7 @@ vim.api.nvim_create_user_command(
 --- CMake launch args
 vim.api.nvim_create_user_command(
   "CMakeLaunchArgs", -- name
-  cmake_tools.launch_args, -- command
+  call_cmake("launch_args"), -- command
   { -- opts
     nargs = "*",
     desc = "CMake launch args",
@@ -170,7 +184,7 @@ vim.api.nvim_create_user_command(
 --- CMake select build type
 vim.api.nvim_create_user_command(
   "CMakeSelectBuildType", -- name
-  cmake_tools.select_build_type, -- command
+  call_cmake_noargs("select_build_type"), -- command
   { -- opts
     nargs = 0,
     desc = "CMake select build type",
@@ -180,7 +194,7 @@ vim.api.nvim_create_user_command(
 --- CMake select kit
 vim.api.nvim_create_user_command(
   "CMakeSelectKit", -- name
-  cmake_tools.select_kit, -- command
+  call_cmake_noargs("select_kit"), -- command
   { -- opts
     nargs = 0,
     desc = "CMake select cmake kit",
@@ -190,7 +204,7 @@ vim.api.nvim_create_user_command(
 --- CMake select configure preset
 vim.api.nvim_create_user_command(
   "CMakeSelectConfigurePreset", -- name
-  cmake_tools.select_configure_preset, -- command
+  call_cmake_noargs("select_configure_preset"), -- command
   { -- opts
     nargs = 0,
     desc = "CMake select configure preset",
@@ -200,7 +214,7 @@ vim.api.nvim_create_user_command(
 --- CMake select build preset
 vim.api.nvim_create_user_command(
   "CMakeSelectBuildPreset", -- name
-  cmake_tools.select_build_preset, -- command
+  call_cmake_noargs("select_build_preset"), -- command
   { -- opts
     nargs = 0,
     desc = "CMake select build preset",
@@ -210,7 +224,7 @@ vim.api.nvim_create_user_command(
 --- CMake select test preset
 vim.api.nvim_create_user_command(
   "CMakeSelectTestPreset", -- name
-  cmake_tools.select_test_preset, -- command
+  call_cmake_noargs("select_test_preset"), -- command
   { -- opts
     nargs = 0,
     desc = "CMake select test preset",
@@ -220,7 +234,7 @@ vim.api.nvim_create_user_command(
 --- CMake select build target
 vim.api.nvim_create_user_command(
   "CMakeSelectBuildTarget", -- name
-  cmake_tools.select_build_target, -- command
+  call_cmake("select_build_target", true), -- command
   { -- opts
     nargs = 0,
     desc = "CMake select build target",
@@ -230,7 +244,7 @@ vim.api.nvim_create_user_command(
 --- CMake select launch target
 vim.api.nvim_create_user_command(
   "CMakeSelectLaunchTarget", -- name
-  cmake_tools.select_launch_target, -- command
+  call_cmake("select_launch_target", true), -- command
   { -- opts
     nargs = 0,
     desc = "CMake select launch target",
@@ -240,7 +254,7 @@ vim.api.nvim_create_user_command(
 --- CMake configure environment variables for launch target
 vim.api.nvim_create_user_command(
   "CMakeTargetSettings", -- name
-  cmake_tools.target_settings, -- command
+  call_cmake("target_settings"), -- command
   { -- opts
     nargs = "*",
     desc = "configure target settings",
@@ -250,7 +264,7 @@ vim.api.nvim_create_user_command(
 --- CMake configure build environment variables
 vim.api.nvim_create_user_command(
   "CMakeSettings", -- name
-  cmake_tools.settings, -- command
+  call_cmake_noargs("settings"), -- command
   { -- opts
     nargs = 0,
     desc = "configure base settings",
@@ -260,7 +274,7 @@ vim.api.nvim_create_user_command(
 --- CMake select cwd (source dir)
 vim.api.nvim_create_user_command(
   "CMakeSelectCwd", -- name
-  cmake_tools.select_cwd, -- command
+  call_cmake("select_cwd"), -- command
   { -- opts
     nargs = "?",
     desc = "CMake select cwd",
@@ -270,7 +284,7 @@ vim.api.nvim_create_user_command(
 --- CMake select build dir
 vim.api.nvim_create_user_command(
   "CMakeSelectBuildDir", -- name
-  cmake_tools.select_build_dir, -- command
+  call_cmake("select_build_dir"), -- command
   { -- opts
     nargs = "?",
     desc = "CMake select build dir",
@@ -280,7 +294,7 @@ vim.api.nvim_create_user_command(
 --- CMake run tests
 vim.api.nvim_create_user_command(
   "CMakeRunTest", -- name
-  cmake_tools.run_test, -- command
+  call_cmake("run_test"), -- command
   { -- opts
     nargs = "*",
     desc = "CMake run test",
@@ -289,7 +303,9 @@ vim.api.nvim_create_user_command(
 --- CMake quick start
 vim.api.nvim_create_user_command(
   "CMakeQuickStart", -- name
-  require("cmake-tools.quickstart").quick_start, -- command
+  function(opts)
+    require("cmake-tools.quickstart").quick_start(opts)
+  end, -- command
   { -- opts
     nargs = 0,
     desc = "CMake run quickstart",
