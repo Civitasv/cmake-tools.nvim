@@ -11,7 +11,7 @@ Run `:echo stdpath("data")` to see its location. The filename is the SHA-256
 of the editor working directory (normalized and case-folded on Windows),
 followed by `.json`. The explicit CMake source root is stored separately.
 
-## v2 format
+## JSON format
 
 The session is data-only JSON, with a versioned envelope:
 

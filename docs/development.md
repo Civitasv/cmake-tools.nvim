@@ -1,11 +1,9 @@
 # AI-native development and TDD
 
-## v2 objective
+## Objective
 
-Make the existing plugin safe to evolve, without adding AI features to the plugin.
-PR #418 began with characterization against v1 commit
-`9b6b06f80d22c16080cc2efd06c63e9fe852e609` and now includes defect fixes.
-See [v2 architecture specification](v2-architecture.md) for the staged evolution.
+Make the plugin safe to evolve, without adding AI features to the plugin.
+See [architecture](architecture.md) for the module layout and dependency rules.
 Production refactoring is gated by verified regression evidence.
 
 ## Evidence loop

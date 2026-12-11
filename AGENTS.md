@@ -5,7 +5,7 @@ agents can independently discover contracts, make small changes, and validate
 them with reproducible evidence.
 
 ## Read before editing
-- Read README.md, docs/development.md and docs/regression-matrix.md.
+- Read README.md, docs/architecture.md, docs/development.md, and docs/regression-matrix.md.
 - Read the relevant module and its tests; use docs/all_commands.md and
   docs/executor_and_runner.md for public behavior.
 - Treat tests and the documented public API as contracts, not internal layout.
@@ -30,7 +30,7 @@ Use real CMake projects for end-to-end coverage and fakes only at external
 boundaries. Test success, failure, cancellation and reentrancy where applicable.
 Test names describe behavior, not milestone, PR or issue numbers.
 
-## v2 safety gate
+## Safety gate
 No broad production refactor until the regression matrix has executable evidence
 for every supported feature, or an explicitly reviewed exception. Preserve
 documented setup options, commands, Lua API, session compatibility and adapter

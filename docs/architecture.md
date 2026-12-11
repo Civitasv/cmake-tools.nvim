@@ -1,4 +1,4 @@
-# v2 architecture
+# Architecture
 
 ## Goals and compatibility contract
 

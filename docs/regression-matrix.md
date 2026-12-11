@@ -1,4 +1,4 @@
-# v2 regression matrix
+# Regression matrix
 
 All core suites run in isolated temporary `HOME`/`XDG_*` directories via the
 zero-dependency built-in runner (`tests/runner.lua`) with a 90s suite timeout.
@@ -28,7 +28,7 @@ zero-dependency built-in runner (`tests/runner.lua`) with a 90s suite timeout.
 | LSP configuration & refresh | `cmake_workflow_spec`, `integration/lsp_refresh`, `integration/lsp_native` | Both legacy `:LspRestart` and native `vim.lsp.start` refresh verified |
 | Telescope / pickers / virtual text / QuickStart | `cmake_workflow_spec`, `editor_contract_spec`, `quickstart_library_spec`, `quickstart_cpp_library_spec`, `integration/optional_plugins` | O(1) source-target index, repeated `setup()`, QuickStart C/C++ executable/library verified |
 | Autocommands & async project switching | `lifecycle_contract_spec`, `async_project_switch_spec`, `disable_regenerate_spec`, `workflow_continuation_spec` | Disable-after-enable, project switch, and stale continuation guards verified |
-| Platform and Neovim 0.10+ matrix | Linux (`v0.11.5`, `stable`, `nightly`), `v0.10.4` min probe, Windows (4 shards), macOS (`arm64`) | See [v2 acceptance review](v2-acceptance.md) |
+| Platform and Neovim 0.10+ matrix | Linux (`v0.11.5`, `stable`, `nightly`), `v0.10.4` min probe, Windows (4 shards), macOS (`arm64`) | Covered by required CI workflows (`.github/workflows/main.yml`) |
 
 ## Public command inventory
 
