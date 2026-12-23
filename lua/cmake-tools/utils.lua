@@ -363,7 +363,7 @@ end
 function utils.split_string_by_delimiter(s, delimiter, item)
   local answer = {}
   local delimiter1 = delimiter or ";"
-  for x in string.gmatch(s, "(.-)" .. delimiter1) do
+  for x in string.gmatch(s .. delimiter1, "(.-)" .. delimiter1) do
     table.insert(answer, x)
   end
   if #answer == 0 then
