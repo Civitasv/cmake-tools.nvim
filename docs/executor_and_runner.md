@@ -34,6 +34,13 @@ itself cannot be changed at runtime.
 Use `CMakeOpenExecutor`, `CMakeCloseExecutor` and `CMakeStopExecutor`, and the `...Runner`
 variants, to control the window of the current backend.
 
+If both roles use the same backend, only one plugin-dispatched task can own that
+backend at a time. A competing dispatch reports `ANOTHER_JOB_RUNNING` instead
+of replacing the active task; stopping the other role does not stop the owner.
+Distinct backends retain the existing executor workflow policy. Vimux can only
+report submission, not actual process completion, so this ownership guarantee
+does not extend to the lifetime of a Vimux shell command.
+
 ## Which backend to choose
 
 | | needs | terminal for the process | reports progress | exit code | `cmake_environment_setup_script` |

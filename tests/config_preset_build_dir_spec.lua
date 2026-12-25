@@ -29,7 +29,7 @@ describe("Config.update_build_directory with presets", function()
 
     config:update_build_directory()
 
-    assert.is_truthy(config.build_directory.filename:find("build/Debug", 1, true))
+    assert.is_truthy(vim.fs.normalize(config.build_directory.filename):find("build/Debug", 1, true))
     assert.is_nil(config:no_expand_build_directory_path():find("${sourceDir}", 1, true))
   end)
 end)

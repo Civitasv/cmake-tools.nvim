@@ -1,4 +1,4 @@
-local Path = require("plenary.path")
+local Path = require("cmake-tools.fs_path")
 local Preset = require("cmake-tools.preset")
 local BuildPreset = require("cmake-tools.build_preset")
 local TestPreset = require("cmake-tools.test_preset")
@@ -39,7 +39,8 @@ local function decode(file, visited)
 
   visited[abs_file_path] = true
 
-  local data = vim.fn.json_decode(vim.fn.readfile(abs_file_path))
+  local content = table.concat(vim.fn.readfile(abs_file_path), "\n"):gsub("^\239\187\191", "")
+  local data = vim.json.decode(content)
   if not data then
     error(string.format("Could not parse %s", abs_file_path))
   end

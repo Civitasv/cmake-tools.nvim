@@ -1,37 +1,210 @@
 name: Main
 on:
   push:
-    paths-ignore:
-      - '**.md'
-      - '.gitignore'
+    branches: [master]
   pull_request:
-    paths-ignore:
-      - '**.md'
-      - '.gitignore'
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
   format:
     name: Format
     runs-on: ubuntu-22.04
     steps:
-      - name: Clone repo
-        uses: actions/checkout@v2
-
-      - name: Stylua
-        uses: JohnnyMorganz/stylua-action@v3
+      - uses: actions/checkout@v4
+      - uses: JohnnyMorganz/stylua-action@v3
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          version: v0.17.1 # NOTE: we recommend pinning to a specific version in case of formatting changes
+          version: v0.17.1
           args: --check -f ./stylua.toml .
   tests:
-    runs-on: ubuntu-latest
+    name: Tests (${{ matrix.os }}, Neovim ${{ matrix.neovim }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            neovim: v0.11.5
+          - os: ubuntu-latest
+            neovim: stable
+          - os: macos-latest
+            neovim: stable
+          - os: ubuntu-latest
+            neovim: nightly
     steps:
       - uses: actions/checkout@v4
-      - name: Prepare dependencies
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          version: ${{ matrix.neovim }}
+          neovim: true
+      - name: Prepare Linux CMake toolchain
+        if: runner.os == 'Linux'
         run: |
-          mkdir -p _neovim
-          curl -sL https://github.com/neovim/neovim/releases/download/v0.9.0/nvim-linux64.tar.gz | tar xzf - --strip-components=1 -C "${PWD}/_neovim"
+          if ! command -v cmake || ! command -v ctest || ! command -v ninja || ! command -v cc || ! command -v c++; then
+            sudo apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
+            sudo apt-get -o Acquire::Retries=3 install -y cmake ninja-build build-essential
+          fi
+      - name: Prepare macOS CMake toolchain
+        if: runner.os == 'macOS'
+        run: |
+          command -v cmake || brew install cmake
+          command -v ninja || brew install ninja
+          command -v gtimeout || brew install coreutils
       - name: Run tests
         run: |
-          export PATH="${PWD}/_neovim/bin:${PATH}"
           nvim --version
+          cmake --version
           make test
+      - name: Measure real File API model queries
+        if: runner.os == 'Linux' && matrix.neovim == 'stable'
+        run: ./scripts/test tests/integration/model_benchmark.lua
+
+  optional-plugins:
+    name: Optional plugin integration (pinned real plugins)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          version: stable
+          neovim: true
+      - name: Prepare dependencies
+        run: |
+          sudo apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
+          sudo apt-get -o Acquire::Retries=3 install -y cmake ninja-build build-essential tmux python3
+          ./scripts/test-plugin-deps
+      - name: Exercise real optional integrations
+        run: |
+          ./scripts/test tests/integration/optional_plugins.lua
+
+  windows:
+    name: Windows native regression suite (shard ${{ matrix.shard }})
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Neovim on Windows
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP "nvim.zip"
+          $dir = Join-Path $env:RUNNER_TEMP "neovim"
+          Invoke-WebRequest https://github.com/neovim/neovim/releases/download/stable/nvim-win64.zip -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          (Join-Path $dir "nvim-win64/bin") | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Prepare test dependencies
+        shell: pwsh
+        run: |
+          cmake --version
+          ninja --version
+      - name: Run native Windows regression suites
+        shell: pwsh
+        run: |
+          $all = @(Get-ChildItem tests -Recurse -Filter "*_spec.lua" | Where-Object Name -ne "native_terminal_spec.lua" | Sort-Object FullName | ForEach-Object FullName)
+          $all += "tests/integration/windows_workflow.lua"
+          $all += "tests/integration/windows_terminal.lua"
+          $all += "tests/integration/windows_path_repros.lua"
+          $files = @(for ($i=0; $i -lt $all.Count; $i++) { if ($i % 4 -eq ${{ matrix.shard }}) { $all[$i] } })
+          if ($files.Count -eq 0) { throw "Empty Windows shard" }
+          ./scripts/test-windows.ps1 -Files $files
+
+  lsp-legacy:
+    name: LSP client (Neovim 0.11 legacy restart contract)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          version: v0.11.5
+          neovim: true
+      - run: ./scripts/test tests/integration/lsp_refresh.lua
+
+  lsp-native:
+    name: Native LSP refresh (stable)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          version: stable
+          neovim: true
+      - run: ./scripts/test tests/integration/lsp_native.lua
+
+  real-debugger:
+    name: Real GDB debugger breakpoint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          version: stable
+          neovim: true
+      - name: Prepare toolchain and dependencies
+        run: |
+          if ! command -v gdb >/dev/null; then
+            sudo apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
+            sudo apt-get -o Acquire::Retries=3 install -y gdb
+          fi
+          command -v cmake
+          command -v ninja
+          command -v cc
+          ./scripts/test-plugin-deps
+          gdb --version
+      - run: ./scripts/test tests/integration/gdb_debug.lua
+
+  minimum-version:
+    name: Documented Neovim 0.10 initialization and database copy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          version: v0.10.4
+          neovim: true
+      - run: ./scripts/test tests/integration/minimum_version.lua
+      - run: ./scripts/test tests/integration/minimum_version_copy.lua
+
+  cross-toolchain:
+    name: Real ARM cross toolchain kit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: rhysd/action-setup-vim@v1
+        with:
+          version: stable
+          neovim: true
+      - name: Prepare cross toolchain
+        run: |
+          if ! command -v arm-linux-gnueabihf-gcc >/dev/null; then
+            sudo apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update
+            sudo apt-get -o Acquire::Retries=3 install -y gcc-arm-linux-gnueabihf
+          fi
+          command -v cmake
+          command -v ninja
+          command -v arm-linux-gnueabihf-gcc
+      - run: ./scripts/test tests/integration/cross_toolchain.lua
+
+  ci-required:
+    name: ci-required
+    runs-on: ubuntu-latest
+    if: ${{ always() }}
+    needs: [format, tests, optional-plugins, windows, lsp-legacy, lsp-native, real-debugger, minimum-version, cross-toolchain]
+    steps:
+      - name: Require every validation lane to succeed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq 'map_values(.result)'
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success")'

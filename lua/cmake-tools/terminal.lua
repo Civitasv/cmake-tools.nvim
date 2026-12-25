@@ -1,6 +1,20 @@
 local osys = require("cmake-tools.osys")
 local log = require("cmake-tools.log")
 local utils = require("cmake-tools.utils")
+local shell = require("cmake-tools.shell")
+
+local function delete_terminal_buffer(bufnr)
+  if not bufnr or not vim.api.nvim_buf_is_valid(bufnr) then
+    return
+  end
+  local ok, chan = pcall(function()
+    return vim.bo[bufnr].channel
+  end)
+  if ok and type(chan) == "number" and chan > 0 then
+    pcall(vim.fn.jobstop, chan)
+  end
+  pcall(vim.api.nvim_buf_delete, bufnr, { force = true })
+end
 
 ---@class terminal : executor, runner
 local _terminal = {
@@ -61,11 +75,22 @@ function _terminal.show(opts)
 end
 
 -- Make a new terminal named term_name
-function _terminal.new_instance(term_name, opts)
+function _terminal.new_instance(term_name, opts, initial_command)
   local buffers_before = vim.api.nvim_list_bufs()
 
   -- Now create the plit
-  vim.cmd(":" .. opts.split_direction .. " " .. opts.split_size .. "sp | :term") -- Creater terminal in a split
+  if initial_command then
+    vim.cmd(":" .. opts.split_direction .. " " .. opts.split_size .. "new")
+    local channel
+    if vim.fn.has("nvim-0.11") == 1 then
+      channel = vim.fn.jobstart(initial_command, { term = true })
+    else
+      channel = vim.fn.termopen(initial_command)
+    end
+    assert(channel > 0, "Cannot start terminal command")
+  else
+    vim.cmd(":" .. opts.split_direction .. " " .. opts.split_size .. "sp | :term")
+  end
   -- local new_name = vim.fn.fnamemodify(term_name, ":t")                           -- Extract only the terminal name and reassign it
   vim.api.nvim_buf_set_name(vim.api.nvim_get_current_buf(), term_name) -- Set the buffer name
   if opts.split_direction == "horizontal" then
@@ -84,7 +109,7 @@ function _terminal.new_instance(term_name, opts)
   -- Example: using a filter in 'hardtime.nvim' to make sure
   -- we can use chained hjkl keys in sucession in the terminal to scroll.
   -- It also makes it easier to get the terminals that are unique to cmake_tools
-  vim.api.nvim_buf_set_option(vim.api.nvim_get_current_buf(), "filetype", "cmake_tools_terminal")
+  vim.bo.filetype = "cmake_tools_terminal"
 
   _terminal.delete_scratch_buffers()
 
@@ -156,20 +181,22 @@ function _terminal.get_buffer_number_from_name(buffer_name)
 end
 
 function _terminal.send_data_to_terminal(buffer_idx, cmd, opts)
-  if not opts or not opts.do_not_add_newline then
-    if osys.iswin32 then
-      cmd = cmd .. " \r"
-    elseif osys.ismac then
-      cmd = cmd .. " \n"
-    elseif osys.islinux then
-      cmd = cmd .. " \n"
-    elseif osys.iswsl then
-      --NOTE: Techinically, wsl-2 and linux are detected as linux. We might see a diferrence in wsl-1 vs wsl-2
-      cmd = cmd .. " \n"
+  if cmd ~= nil then
+    if not opts or not opts.do_not_add_newline then
+      if osys.iswin32 then
+        cmd = cmd .. " \r\n"
+      elseif osys.ismac then
+        cmd = cmd .. " \n"
+      elseif osys.islinux then
+        cmd = cmd .. " \n"
+      elseif osys.iswsl then
+        --NOTE: Techinically, wsl-2 and linux are detected as linux. We might see a diferrence in wsl-1 vs wsl-2
+        cmd = cmd .. " \n"
+      end
+    else
+      -- Append a space but NOT the newline, so that the user has a chance to review the command before executing it
+      cmd = cmd .. " "
     end
-  else
-    -- Append a space but NOT the newline, so that the user has a chance to review the command before executing it
-    cmd = cmd .. " "
   end
 
   if opts and opts.win_id ~= -1 then
@@ -227,8 +254,10 @@ function _terminal.send_data_to_terminal(buffer_idx, cmd, opts)
   end)
 
   -- Finally send data to the terminal for execution
-  local chan = vim.api.nvim_buf_get_var(buffer_idx, "terminal_job_id")
-  vim.api.nvim_chan_send(chan, cmd)
+  if cmd ~= nil then
+    local chan = vim.api.nvim_buf_get_var(buffer_idx, "terminal_job_id")
+    vim.api.nvim_chan_send(chan, cmd)
+  end
 end
 
 function _terminal.create_if_not_exists(term_name, opts)
@@ -251,7 +280,7 @@ function _terminal.create_if_not_exists(term_name, opts)
     if type == "terminal" then
       terminal_already_exists = true
     else
-      vim.api.nvim_buf_delete(term_idx, { force = true })
+      delete_terminal_buffer(term_idx)
     end
   end
 
@@ -483,7 +512,7 @@ function _terminal.get_buffers_with_prefix(prefix)
 end
 
 local get_tmp_dir = function()
-  return vim.fn.stdpath("data") .. "/cmake-tools-tmp"
+  return vim.fn.stdpath("data") .. "/cmake-tools-tmp/" .. vim.uv.os_getpid()
 end
 
 ---@param file_name string name of the file
@@ -494,7 +523,7 @@ end
 
 ---@param file_name string
 local create_tmp_file = function(file_name)
-  utils.mkdir(get_tmp_dir())
+  vim.fn.mkdir(get_tmp_dir(), "p")
   local tmp_file = io.open(get_tmp_file_path(file_name), "w")
   if tmp_file then
     tmp_file:close()
@@ -515,26 +544,11 @@ local create_lock_file = function()
   create_tmp_file(".lock")
 end
 
-local is_fish_shell = function()
-  local shell = vim.o.shell
-  return string.find(shell, "fish")
-end
-
-local is_cmd = function()
-  return string.find(vim.o.shell, "cmd") ~= nil
-end
-
-local is_power_shell = function()
-  return string.find(vim.o.shell, "powershell") ~= nil
-end
-
-local is_pwsh = function()
-  return string.find(vim.o.shell, "pwsh") ~= nil
-end
-
-local is_windows_shell = function()
-  return (is_pwsh() or is_cmd() or is_power_shell())
-end
+local is_fish_shell = shell.is_fish_shell
+local is_cmd = shell.is_cmd
+local is_power_shell = shell.is_power_shell
+local is_pwsh = shell.is_pwsh
+local is_windows_shell = shell.is_windows_shell
 
 ---creates command that handles all of our post command stuff for on_exit handling
 ---@return string
@@ -553,7 +567,11 @@ local get_command_handling_on_exit = function()
     elseif is_cmd() then
       exit_code_file_path = exit_code_file_path:gsub("/", "\\")
       lock_file_path = lock_file_path:gsub("/", "\\")
-      return "echo !errorlevel! > " .. exit_code_file_path .. " && del /Q " .. lock_file_path
+      return 'echo !errorlevel! > "'
+        .. exit_code_file_path
+        .. '" & del /Q "'
+        .. lock_file_path
+        .. '"'
     else
       -- bash-like on windows
       exit_code_file_path = exit_code_file_path:gsub("\\", "/")
@@ -569,7 +587,13 @@ local get_command_handling_on_exit = function()
     escape_rm = " command rm -f "
   end
 
-  return "echo " .. exit_op .. " > " .. exit_code_file_path .. and_op .. escape_rm .. lock_file_path
+  return "echo "
+    .. exit_op
+    .. " > "
+    .. vim.fn.shellescape(exit_code_file_path)
+    .. and_op
+    .. escape_rm
+    .. vim.fn.shellescape(lock_file_path)
 end
 
 ---tries to read the number stored in get_last_exit_code_file_path() file
@@ -577,7 +601,7 @@ end
 local get_last_exit_code = function()
   local file = io.open(get_last_exit_code_file_path(), "r")
   if not file then
-    print("Could not find last tmp file conaining exit code")
+    log.warn("Could not find last tmp file containing exit code")
     return nil
   end
   local code = tonumber(file:read("*n"))
@@ -599,17 +623,33 @@ function _terminal.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output
     -- Escape all special pattern characters
     local escapedCwd = cwd:gsub("([%^%$%(%)%%%.%[%]%*%+%-%?])", "%%%1")
     cmd = cmd:gsub(escapedCwd, (osys.iswin32 and is_windows_shell()) and ".\\" or "./")
-    if osys.iswin32 and not is_windows_shell() then
-      cwd = cwd:gsub("\\", "/")
+    if osys.iswin32 then
+      if is_cmd() then
+        cwd = cwd:gsub("/", "\\")
+      elseif not is_windows_shell() then
+        cwd = cwd:gsub("\\", "/")
+      end
     end
-    cwd = utils.shell_quote(cwd)
+    local literal_shell = not opts.use_shell_alias and not (osys.iswin32 and is_windows_shell())
+    local quote = literal_shell and vim.fn.shellescape or utils.shell_quote
+    cwd = quote(cwd)
+    if not opts.use_shell_alias then
+      cmd = quote(cmd)
+    end
     local envTbl = {}
-    local fmtStr = osys.iswin32 and "set %s=%s" or "%s=%s"
     for k, v in pairs(env) do
-      table.insert(envTbl, string.format(fmtStr, k, v))
+      if literal_shell then
+        assert(k:match("^[%a_][%w_]*$"), "Invalid environment variable name: " .. k)
+        table.insert(envTbl, k .. "=" .. quote(tostring(v)))
+      elseif osys.iswin32 and is_cmd() then
+        table.insert(envTbl, 'set "' .. k .. "=" .. tostring(v) .. '" &&')
+      else
+        local fmtStr = osys.iswin32 and "set %s=%s" or "%s=%s"
+        table.insert(envTbl, string.format(fmtStr, k, v))
+      end
     end
     env = table.concat(envTbl, " ")
-    args = table.concat(vim.tbl_map(utils.shell_quote, args), " ")
+    args = table.concat(vim.tbl_map(quote, args), " ")
 
     return cmd, env, args, cwd
   end
@@ -645,7 +685,7 @@ function _terminal.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output
         shell_prefix = vim.o.shell .. ' -Command "'
         cd_sep = is_pwsh() and " && " or "; " -- 5.1 vs pwsh 7+
       else
-        shell_prefix = 'cmd /V:ON /C "'
+        shell_prefix = 'cmd /D /V:ON /S /C "'
         cd_sep = " && "
         chain_symb = " & "
       end
@@ -661,7 +701,7 @@ function _terminal.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output
     end
 
     full_cmd = shell_prefix
-      .. "cd "
+      .. (osys.iswin32 and is_cmd() and "cd /d " or "cd ")
       .. build_dir
       .. cd_sep
       .. env_script_part
@@ -680,7 +720,7 @@ function _terminal.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output
     local update_function = "cmake_update_target"
 
     full_cmd = (final_env ~= "" and (final_env .. " ") or "") .. alias_name .. " " .. final_args
-    if not is_fish_shell and osys.islinux or osys.iswsl or osys.ismac then
+    if not is_fish_shell() and (osys.islinux or osys.iswsl or osys.ismac) then
       -- adding a space in front of the command prevents bash from recording the command in the history (if configured)
       full_cmd = " " .. full_cmd
     end
@@ -723,7 +763,7 @@ function _terminal.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output
         .. userEnvScript
         .. "clear"
 
-      if not is_fish_shell and osys.islinux or osys.iswsl or osys.ismac then
+      if not is_fish_shell() and (osys.islinux or osys.iswsl or osys.ismac) then
         -- adding a space in front of the command prevents bash from recording the command in the history (if configured)
         env_script = " " .. env_script
       end
@@ -747,25 +787,79 @@ function _terminal.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output
 
   termOpts.do_not_add_newline = opts.do_not_add_newline
 
+  -- A freshly created Windows ConPTY shell may not accept input until the
+  -- initial prompt has been rendered. Bound the wait for custom prompts.
+  if osys.iswin32 and is_cmd() and not terminal_already_exists then
+    vim.wait(1500, function()
+      if not vim.api.nvim_buf_is_valid(buffer_idx) then
+        return true
+      end
+      for _, line in ipairs(vim.api.nvim_buf_get_lines(buffer_idx, 0, -1, false)) do
+        if line:match(">%s*$") then
+          return true
+        end
+      end
+      return false
+    end, 20)
+  end
+
+  vim.fn.delete(get_last_exit_code_file_path())
   create_lock_file()
 
-  -- Send final cmd to terminal
-  _terminal.send_data_to_terminal(buffer_idx, full_cmd, termOpts)
-
-  -- this coroutine will be used to check when command exits and runs on_exit function
-  local on_exit_coroutine
-  on_exit_coroutine = coroutine.create(function()
-    local lock_fie_path = get_lock_file_path()
-    while utils.file_exists(lock_fie_path) do
-      vim.defer_fn(function()
-        coroutine.resume(on_exit_coroutine)
-      end, 25)
-      coroutine.yield()
+  -- Normally reuse the interactive shell. If CMD's input stream is already
+  -- closed, no bytes were accepted: start the command with the replacement
+  -- terminal instead. Never retry a command whose input was accepted.
+  local sent, send_error = pcall(_terminal.send_data_to_terminal, buffer_idx, full_cmd, termOpts)
+  local script
+  if not sent then
+    if
+      osys.iswin32
+      and is_cmd()
+      and not opts.do_not_add_newline
+      and tostring(send_error):find("Can't send data to closed stream", 1, true)
+    then
+      script = get_tmp_file_path("command.cmd"):gsub("/", "\\")
+      local file = assert(io.open(script, "w"))
+      file:write(full_cmd .. "\n")
+      file:close()
+      delete_terminal_buffer(buffer_idx)
+      buffer_idx = _terminal.new_instance(
+        opts.prefix_name .. opts.name,
+        opts,
+        { vim.o.shell, "/D", "/V:OFF", "/K", script }
+      )
+      _terminal.id = buffer_idx
+      termOpts.win_id = _terminal.reposition(opts)
+      _terminal.send_data_to_terminal(buffer_idx, nil, termOpts)
+    else
+      vim.fn.delete(get_lock_file_path())
+      error(send_error, 0)
     end
-    _terminal.handle_exit(opts, on_exit, opts.close_on_exit)
-    -- if type onexit function then on_exit()
-  end)
-  coroutine.resume(on_exit_coroutine)
+  end
+
+  local channel = vim.api.nvim_buf_get_var(buffer_idx, "terminal_job_id")
+  local function cleanup()
+    if script then
+      vim.fn.delete(script)
+    end
+  end
+  local function poll()
+    if not utils.file_exists(get_lock_file_path()) then
+      cleanup()
+      _terminal.handle_exit(opts, on_exit, opts.close_on_exit)
+      return
+    end
+    if not vim.api.nvim_buf_is_valid(buffer_idx) or vim.fn.jobwait({ channel }, 0)[1] ~= -1 then
+      vim.fn.delete(get_lock_file_path())
+      cleanup()
+      if type(on_exit) == "function" then
+        on_exit(1)
+      end
+      return
+    end
+    vim.defer_fn(poll, 25)
+  end
+  poll()
 end
 
 function _terminal.close(opts)
@@ -791,7 +885,7 @@ function _terminal.stop(opts)
   local main_pid = vim.api.nvim_buf_get_var(_terminal.id, "terminal_job_pid")
   local child_procs = vim.api.nvim_get_proc_children(main_pid)
   for _, pid in ipairs(child_procs) do
-    vim.loop.kill(pid, 9)
+    vim.uv.kill(pid, 9)
   end
 end
 

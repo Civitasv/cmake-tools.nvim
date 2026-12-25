@@ -1,21 +1,62 @@
 #!/bin/bash
-# Copied from https://github.com/nvim-neotest/neotest/blob/master/scripts/test
-tempfile=$(mktemp)
-
-if [[ -n $1 ]]; then
-  nvim --headless --noplugin -u tests/minimal_init.vim -c "PlenaryBustedFile $1" | tee "${tempfile}"
+# Run each suite in an isolated editor environment and preserve its exit status.
+set -euo pipefail
+if command -v timeout >/dev/null 2>&1; then
+  timeout_cmd=timeout
+elif command -v gtimeout >/dev/null 2>&1; then
+  timeout_cmd=gtimeout
 else
-  nvim --headless --noplugin -u tests/minimal_init.vim -c "PlenaryBustedDirectory tests/ {minimal_init = 'tests/minimal_init.vim'}" | tee "${tempfile}"
-fi
-
-# Plenary doesn't emit exit code 1 when tests have errors during setup
-errors=$(sed 's/\x1b\[[0-9;]*m//g' "${tempfile}" | awk '/(Errors|Failed) :/ {print $3}' | grep -v '0')
-
-rm "${tempfile}"
-
-if [[ -n $errors ]]; then
-  echo "Tests failed"
+  echo "GNU timeout is required (install coreutils)." >&2
   exit 1
 fi
+sandbox=$(mktemp -d)
+sandbox=$(cd "$sandbox" && pwd -P)
+trap 'rm -rf "$sandbox"' EXIT
 
-exit 0
+run_file() {
+  local file="$1" suite
+  suite=$(mktemp -d "$sandbox/suite.XXXXXX")
+  case "$file" in
+    /*) ;;
+    *) file="$PWD/$file" ;;
+  esac
+  mkdir -p "$suite"/{home,data,cache,state,config,tmp}
+  if ! HOME="$suite/home" \
+    XDG_DATA_HOME="$suite/data" \
+    XDG_CACHE_HOME="$suite/cache" \
+    XDG_STATE_HOME="$suite/state" \
+    XDG_CONFIG_HOME="$suite/config" \
+    TMPDIR="$suite/tmp" \
+    CMAKE_TOOLS_TEST_FILE="$file" \
+    "$timeout_cmd" --kill-after=5s 90s nvim --headless --noplugin -i NONE -u tests/minimal_init.vim \
+      -c 'lua dofile(vim.g.cmake_tools_root .. "/tests/runner.lua").run(vim.env.CMAKE_TOOLS_TEST_FILE)' >"$suite/test.log" 2>&1; then
+    cat "$suite/test.log"
+    return 1
+  fi
+  cat "$suite/test.log"
+  awk '
+    { gsub(sprintf("%c",27) "\\[[0-9;]*m", ""); sub(/\r$/, "") }
+    /^Success[[:space:]]*:/ { suites++; successes += $NF }
+    /^Errors[[:space:]]*:/ { errors++; if ($NF != 0) failed = 1 }
+    /^Failed[[:space:]]*:/ { failures++; if ($NF != 0) failed = 1 }
+    END { if (suites != 1 || successes == 0 || errors != 1 || failures != 1 || failed) exit 1 }
+  ' "$suite/test.log"
+}
+
+if [[ -n ${1:-} ]]; then
+  run_file "$1"
+else
+  status=0
+  count=0
+  while IFS= read -r -d '' file; do
+    count=$((count + 1))
+    if ! run_file "$file"; then
+      status=1
+    fi
+  done < <(find tests -type f -name '*_spec.lua' -print0)
+  if [[ $count == 0 ]]; then
+    echo "No test suites discovered" >&2
+    exit 1
+  fi
+  exit "$status"
+fi

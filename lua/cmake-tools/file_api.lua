@@ -1,0 +1,149 @@
+-- CMake File API filesystem and JSON boundary.
+local Path = require("cmake-tools.fs_path")
+local Result = require("cmake-tools.result")
+local Types = require("cmake-tools.types")
+
+local M = {}
+
+local function scan_dir(directory, pattern)
+  local results = {}
+  local handle = vim.uv.fs_scandir(directory)
+  if not handle then
+    return results
+  end
+  while true do
+    local name = vim.uv.fs_scandir_next(handle)
+    if not name then
+      break
+    end
+    if name:match(pattern) then
+      table.insert(results, (Path:new(directory) / name).filename)
+    end
+  end
+  table.sort(results)
+  return results
+end
+
+--- CMake publishes new reply/index filenames on regeneration. A directory
+--- timestamp avoids scanning or decoding the whole model on each cursor move.
+function M.revision(reply_directory)
+  local stat = vim.uv.fs_stat(Path:new(reply_directory).filename)
+  if not stat then
+    return nil
+  end
+  return table.concat({ stat.mtime.sec, stat.mtime.nsec, stat.ctime.sec, stat.ctime.nsec }, ":")
+end
+
+function M.generate_query_files(directory)
+  local query_directory = Path:new(directory)
+  if not query_directory:mkdir({ parents = true }) then
+    return Result:new(Types.CANNOT_CREATE_DIRECTORY, false, "cannot create directory")
+  end
+
+  local codemodel_file = query_directory / "codemodel-v2"
+  if not codemodel_file:is_file() then
+    if not codemodel_file:touch() then
+      return Result:new(
+        Types.CANNOT_CREATE_CODEMODEL_QUERY_FILE,
+        nil,
+        "Unable to create file " .. codemodel_file.filename
+      )
+    end
+  end
+
+  local cmakeFiles_file = query_directory / "cmakeFiles-v1"
+  if not cmakeFiles_file:is_file() then
+    if not cmakeFiles_file:touch() then
+      return Result:new(
+        Types.CANNOT_CREATE_CODEMODEL_QUERY_FILE,
+        nil,
+        "Unable to create file " .. cmakeFiles_file.filename
+      )
+    end
+  end
+
+  return Result:new(Types.SUCCESS, true, "yeah, that could be")
+end
+
+local function read_reply(path)
+  local ok, data = pcall(function()
+    return vim.json.decode(Path:new(path):read())
+  end)
+  if ok and type(data) == "table" then
+    return data
+  end
+end
+
+-- A File API reference is a filename inside the reply directory, not a path.
+local function read_reference(directory, entry)
+  if type(entry) ~= "table" or type(entry.jsonFile) ~= "string" then
+    return nil
+  end
+  local filename = entry.jsonFile
+  if filename == "" or filename == "." or filename == ".." or filename:find("[/\\:]") then
+    return nil
+  end
+  return read_reply((directory / filename).filename)
+end
+
+local function find_reply(directory, kind, version)
+  local indexes = scan_dir(directory.filename, "^index%-.*%.json$")
+  if #indexes > 0 then
+    local index = read_reply(indexes[#indexes])
+    if not index or type(index.reply) ~= "table" then
+      return nil
+    end
+    return read_reference(directory, index.reply[kind .. "-v" .. version])
+  end
+  local files = scan_dir(directory.filename, "^" .. kind)
+  return files[1] and read_reply(files[1])
+end
+
+---@return cmake.Result
+function M.get_cmake_files(reply_directory)
+  local directory = Path:new(reply_directory)
+  if not directory:exists() then
+    return Result:new(Types.NOT_CONFIGURED, nil, "Configure fail")
+  end
+  local reply = find_reply(directory, "cmakeFiles", 1)
+  if not reply or type(reply.inputs) ~= "table" then
+    return Result:new(Types.CANNOT_FIND_CODEMODEL_FILE, nil, "Missing or invalid cmakeFiles reply")
+  end
+  return Result:new(Types.SUCCESS, reply.inputs, "find it")
+end
+
+---@return cmake.Result
+function M.get_codemodel_targets(reply_directory, build_type)
+  local directory = Path:new(reply_directory)
+  if not directory:exists() then
+    return Result:new(Types.NOT_CONFIGURED, nil, "Configure fail")
+  end
+  local reply = find_reply(directory, "codemodel", 2)
+  local configurations = reply and reply.configurations
+  if type(configurations) == "table" then
+    for _, configuration in ipairs(configurations) do
+      if
+        type(configuration) == "table"
+        and configuration.name == build_type
+        and type(configuration.targets) == "table"
+      then
+        return Result:new(Types.SUCCESS, configuration.targets, "find it")
+      end
+    end
+    if type(configurations[1]) == "table" and type(configurations[1].targets) == "table" then
+      return Result:new(Types.SUCCESS, configurations[1].targets, "find it")
+    end
+  end
+  return Result:new(Types.CANNOT_FIND_CODEMODEL_FILE, nil, "Missing or invalid codemodel reply")
+end
+
+---@return table?
+function M.get_target_info(reply_directory, codemodel_target)
+  local data = read_reference(Path:new(reply_directory), codemodel_target)
+  if not data or type(data.name) ~= "string" or type(data.type) ~= "string" then
+    return nil
+  end
+  return data
+end
+
+return M

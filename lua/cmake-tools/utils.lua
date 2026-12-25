@@ -1,9 +1,7 @@
-local Path = require("plenary.path")
+local Path = require("cmake-tools.fs_path")
 local osys = require("cmake-tools.osys")
 local Result = require("cmake-tools.result")
 local Types = require("cmake-tools.types")
-local notification = require("cmake-tools.notification")
-local scratch = require("cmake-tools.scratch")
 local log = require("cmake-tools.log")
 
 ---@alias executor_conf {name:string, opts:table}
@@ -103,7 +101,7 @@ end
 ---@param path string path of the file
 ---@return boolean success
 local function create_parent_directory(path)
-  local dir = vim.fs.dirname(path)
+  local dir = vim.fn.fnamemodify(path, ":h")
   local ok, err = pcall(utils.mkdir, dir)
   if not ok then
     log.error("Cannot create directory " .. dir .. ": " .. tostring(err))
@@ -120,7 +118,7 @@ function utils.copyfile(src, target)
     return
   end
 
-  local ok, err = vim.loop.fs_copyfile(src, target)
+  local ok, err = vim.uv.fs_copyfile(src, target)
   if not ok then
     log.error("Cannot copy " .. src .. " to " .. target .. ": " .. tostring(err))
   end
@@ -131,15 +129,17 @@ function utils.softlink(src, target)
     return
   end
 
-  local stat = vim.loop.fs_lstat(target)
+  local stat = vim.uv.fs_lstat(target)
   if stat then
     if stat.type == "link" then
-      if vim.loop.fs_readlink(target) == src then
+      if vim.uv.fs_readlink(target) == src then
         return
       end
-    else
-      -- target is a regular file, remove it first
-      os.remove(target)
+    end
+    local removed, err = os.remove(target)
+    if not removed then
+      log.error("Cannot replace " .. target .. ": " .. tostring(err))
+      return
     end
   end
 
@@ -147,7 +147,7 @@ function utils.softlink(src, target)
     return
   end
 
-  local ok, err = vim.loop.fs_symlink(src, target)
+  local ok, err = vim.uv.fs_symlink(src, target)
   if not ok then
     log.error("Cannot link " .. target .. " to " .. src .. ": " .. tostring(err))
   end
@@ -198,12 +198,20 @@ end
 
 ---@param executor_data executor_conf
 function utils.stop_executor(executor_data)
-  utils.get_executor(executor_data.name).stop(executor_data.opts)
+  require("cmake-tools.process").stop(
+    utils.get_executor(executor_data.name),
+    "executor",
+    executor_data.opts
+  )
 end
 
 ---@param runner_data runner_conf
 function utils.stop_runner(runner_data)
-  utils.get_runner(runner_data.name).stop(runner_data.opts)
+  require("cmake-tools.process").stop(
+    utils.get_runner(runner_data.name),
+    "runner",
+    runner_data.opts
+  )
 end
 
 --- Check if exists active job.
@@ -211,23 +219,9 @@ end
 ---@param executor_data executor_conf the executor
 -- @return true if exists else false
 function utils.has_active_job(runner_data, executor_data)
-  return utils.get_executor(executor_data.name).has_active_job(executor_data.opts)
-  -- or utils.get_runner(runner_data.name).has_active_job(runner_data.opts)
-end
-
-local notify_update_line = function(ntfy)
-  return function(out, err)
-    if not ntfy.enabled then
-      return
-    end
-    local line = err and err or out
-    if line ~= nil then
-      if line and vim.fn.match(line, "^%[%s*(%d+)%s*%%%]") then -- only show lines containing build progress e.g [ 12%]
-        ntfy:notify(line, err and "warn" or "info")
-        ntfy:startSpinner()
-      end
-    end
-  end
+  local backend = utils.get_executor(executor_data.name)
+  return require("cmake-tools.process").is_active(backend)
+    or backend.has_active_job(executor_data.opts)
 end
 
 ---Apply wrap_call to a command, prepending the wrapper command and its arguments
@@ -260,93 +254,28 @@ end
 ---@param callback nil|function extra arguments, f.e on_success is a callback to be called when the process finishes
 ---@return nil
 function utils.run(cmd, env_script, env, args, cwd, runner, callback)
-  -- save all
-  utils.save_all_named_buffers()
-
-  local ntfy = notification:new("runner")
-
-  ntfy:notify(cmd, "info")
-
-  if scratch.buffer ~= nil then
-    local _mes =
-      { "[RUN]:", cmd, table.concat(args, " "), "<ENV>", table.concat(env, " "), "{CWD}", cwd }
-    scratch.append(table.concat(_mes, " "))
-  end
-
-  utils.get_runner(runner.name).run(cmd, env_script, env, args, cwd, runner.opts, function(code)
-    ntfy:stopSpinner()
-    local msg = "Exited with code " .. code
-    local icon = ""
-    local level = nil -- use the previously defined level
-    if code ~= 0 then
-      level = "error"
-      icon = ""
-    end
-    ntfy:notify(msg, level, { icon = icon, timeout = 3000 })
-    if type(callback) == "function" then
-      if code == 0 then
-        callback(Result:new(Types.SUCCESS, nil, nil))
-      else
-        callback(Result:new(Types.CMAKE_RUN_FAILED, nil, "Process exited with code " .. code))
-      end
-    end
-  end, notify_update_line(ntfy))
+  return require("cmake-tools.process").dispatch({
+    role = "runner",
+    cmd = cmd,
+    env_script = env_script,
+    env = env,
+    args = args,
+    cwd = cwd,
+    backend = runner,
+  }, utils.get_runner, utils.save_all_named_buffers, callback)
 end
 
----Run a command using specified executor, this is used by generate, build, clean, install, etc.
----@param cmd string the executable to execute
----@param env_script string environment setup script
----@param env table environment variables
----@param args table arguments to the executable
----@param cwd string the directory to run in
----@param executor executor_conf the executor or runner
----@param callback nil|fun(cmake.Result) extra arguments, f.e on_success is a callback to be called when the process exits with a 0 exit code
----@return nil
+---Run a CMake command with the selected executor.
 function utils.execute(cmd, env_script, env, args, cwd, executor, callback)
-  -- save all
-  utils.save_all_named_buffers()
-
-  local ntfy = notification:new("executor")
-  ntfy:notify(cmd, "info")
-
-  if scratch.buffer ~= nil then
-    local _mes =
-      { "[EXECUTE]:", cmd, table.concat(args, " "), "<ENV>", table.concat(env, " "), "{CWD}", cwd }
-    scratch.append(table.concat(_mes, " "))
-  end
-
-  utils
-    .get_executor(executor.name)
-    .run(cmd, env_script, env, args, cwd, executor.opts, function(code)
-      ntfy:stopSpinner()
-      local msg = "Exited with code " .. code
-      local level = nil -- use the previously defined level
-      local icon = ""
-      if code ~= 0 then
-        level = "error"
-        icon = ""
-      end
-      ntfy:notify(msg, level, { icon = icon, timeout = 3000 })
-      if type(callback) == "function" then
-        if code == 0 then
-          callback(Result:new(Types.SUCCESS, nil, nil))
-        else
-          callback(
-            Result:new(
-              Types.CMAKE_RUN_FAILED,
-              nil,
-              string.format(
-                "Process %s %s (cwd=%s) exited with code %d",
-                cmd,
-                table.concat(args, " "),
-                cwd,
-                code
-              )
-            )
-          )
-        end
-      end
-    end, notify_update_line(ntfy))
+  return require("cmake-tools.process").dispatch({
+    role = "executor",
+    cmd = cmd,
+    env_script = env_script,
+    env = env,
+    args = args,
+    cwd = cwd,
+    backend = executor,
+  }, utils.get_executor, utils.save_all_named_buffers, callback)
 end
 
 function utils.get_nested(tbl, ...)

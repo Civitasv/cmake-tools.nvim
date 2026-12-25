@@ -1,5 +1,5 @@
 local log = require("cmake-tools.log")
-local Job = require("plenary.job")
+local Job = require("cmake-tools.job")
 
 ---@alias quickfix_show '"always"'|'"only_on_error"'
 ---@alias quickfix_position '"belowright"'|'"bottom"'|'"top"'
@@ -42,24 +42,22 @@ function _quickfix.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output
     _quickfix.show(opts)
   end
 
-  -- NOTE: Unused env_script for quickfix.run() as plenary does not yet support running scripts
+  -- NOTE: Unused env_script for quickfix.run() as Job.start does not yet support running scripts
 
-  env = vim.tbl_deep_extend("keep", env, vim.fn.environ())
-
-  _quickfix.job = Job:new({
+  _quickfix.job = Job.start({
     command = cmd,
     args = args,
     cwd = cwd,
     env = env,
-    on_stdout = vim.schedule_wrap(function(err, data)
+    on_stdout = function(err, data)
       append_to_quickfix(opts.encoding, err, data)
       on_output(data, err)
-    end),
-    on_stderr = vim.schedule_wrap(function(err, data)
+    end,
+    on_stderr = function(err, data)
       append_to_quickfix(opts.encoding, err, data)
       on_output(data, err)
-    end),
-    on_exit = vim.schedule_wrap(function(_, code, signal)
+    end,
+    on_exit = function(_, code, signal)
       code = signal == 0 and code or 128 + signal
       local msg = "Exited with code " .. code
 
@@ -74,10 +72,8 @@ function _quickfix.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output
       if on_exit ~= nil then
         on_exit(code)
       end
-    end),
+    end,
   })
-
-  _quickfix.job:start()
 end
 
 ---Checks if there is an active job
@@ -102,11 +98,7 @@ function _quickfix.stop(opts)
   if not _quickfix.job or _quickfix.job.is_shutdown then
     return
   end
-  _quickfix.job:shutdown(1, 9)
-
-  for _, pid in ipairs(vim.api.nvim_get_proc_children(_quickfix.job.pid)) do
-    vim.loop.kill(pid, 9)
-  end
+  _quickfix.job:stop()
 end
 
 function _quickfix.check_scroll()
@@ -118,7 +110,7 @@ function _quickfix.check_scroll()
     return cursor_pos[1] == line_count - 1
   end
 
-  local buffer_type = vim.api.nvim_buf_get_option(0, "buftype")
+  local buffer_type = vim.bo.buftype
 
   if buffer_type == "quickfix" then
     return is_cursor_at_last_line()

@@ -26,7 +26,8 @@ function kits.parse(global_kits_path, cwd)
   if file then -- if one is found ...
     file = file:gsub("~", vim.fn.expand("~"))
     if file:match(".*%.json") then -- .. and is a json file
-      config = vim.fn.json_decode(vim.fn.readfile(file))
+      local content = table.concat(vim.fn.readfile(file), "\n"):gsub("^\239\187\191", "")
+      config = vim.json.decode(content)
     end
   end
 
