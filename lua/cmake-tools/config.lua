@@ -570,14 +570,19 @@ function Config:update_build_type()
   if not build_preset then
     return
   end
-  local configuration_types = configure_preset:get_build_configuration_types()
-
-  if not configuration_types then
+  if not configure_preset:is_multi_config() then
     return
   end
   local build_type_from_build_preset = build_preset:get_build_type()
-
   if not build_type_from_build_preset then
+    return
+  end
+
+  local configuration_types = configure_preset:get_build_configuration_types()
+  -- A multi-config generator supplies its own configurations when the cache
+  -- variable is omitted. The selected build preset still determines the type.
+  if not configuration_types then
+    self.build_type = build_type_from_build_preset
     return
   end
   local exists = false
