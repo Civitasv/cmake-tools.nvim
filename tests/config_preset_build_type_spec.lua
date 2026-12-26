@@ -24,6 +24,54 @@ describe("Config.update_build_type with multi-config presets", function()
     vim.fn.delete(dir, "rf")
   end)
 
+  local function replace_presets(generator, cache_variables)
+    local f = assert(io.open(dir .. "/CMakePresets.json", "w"))
+    local configure = {
+      name = "default",
+      generator = generator,
+      binaryDir = "${sourceDir}/build",
+      cacheVariables = cache_variables,
+    }
+    f:write(vim.json.encode({
+      version = 3,
+      configurePresets = { configure },
+      buildPresets = {
+        { name = "debug", configurePreset = "default", configuration = "Debug" },
+        { name = "release", configurePreset = "default", configuration = "Release" },
+      },
+    }))
+    f:close()
+  end
+
+  local function get_build_type()
+    local config = require("cmake-tools.config"):new(require("cmake-tools.const"))
+    config.cwd = dir
+    config.configure_preset = "default"
+    config.build_preset = "release"
+    config:update_build_type()
+    return config.build_type
+  end
+
+  for _, generator in ipairs({ "Ninja Multi-Config", "Xcode", "Visual Studio 17 2022" }) do
+    it("uses the selected configuration with implicit defaults for " .. generator, function()
+      replace_presets(generator)
+      assert.are.equal("Release", get_build_type())
+    end)
+  end
+
+  it("retains the configured type for single-config generators", function()
+    replace_presets("Ninja", { CMAKE_BUILD_TYPE = "Debug" })
+    assert.are.equal("Debug", get_build_type())
+  end)
+
+  it(
+    "retains the configured type if an explicit configuration list excludes the selected type",
+    function()
+      replace_presets("Ninja Multi-Config", { CMAKE_CONFIGURATION_TYPES = "Debug;RelWithDebInfo" })
+      assert.are.equal("Debug", get_build_type())
+    end
+  )
+
   it("follows the configuration of the selected build preset", function()
     local const = require("cmake-tools.const")
     local Config = require("cmake-tools.config")

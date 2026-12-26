@@ -281,17 +281,18 @@ function Preset:get_build_type()
   return self.cacheVariables and self.cacheVariables.CMAKE_BUILD_TYPE or "Debug"
 end
 
+---@return boolean
+function Preset:is_multi_config()
+  local generator = self.generator or ""
+  return generator == "Ninja Multi-Config"
+    or generator == "Xcode"
+    or generator == "Visual Studio"
+    or vim.startswith(generator, "Visual Studio ")
+end
+
 ---@return string[]|nil
 function Preset:get_build_configuration_types()
-  local generator = self.generator
-  local multi_configuration_generator = { "Visual Studio", "Xcode", "Ninja Multi-Config" }
-  local support_multi_configuration = false
-  for i, val in ipairs(multi_configuration_generator) do
-    if val == generator then
-      support_multi_configuration = true
-    end
-  end
-  if not support_multi_configuration then
+  if not self:is_multi_config() then
     return nil
   end
   if self.cacheVariables == nil then
