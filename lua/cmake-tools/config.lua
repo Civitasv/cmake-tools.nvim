@@ -28,6 +28,7 @@ local kits = require("cmake-tools.kits")
 ---@field build_type string?
 ---@field variant? table<string,string>
 ---@field build_target string|string[]|nil
+---@field private _build_target_from_preset boolean
 ---@field launch_target string?
 ---@field kit string?
 ---@field configure_preset string?
@@ -61,6 +62,7 @@ function Config:new(const)
     target_settings = {}, -- target specific config
     env_script = " ",
     cwd = vim.uv.cwd(),
+    _build_target_from_preset = false,
   }
   setmetatable(obj, Config)
 
@@ -531,36 +533,68 @@ function Config:update_build_type()
   end
 end
 
+---Set build target from explicit user selection, clearing preset-origin tracking
+---@param target string|string[]|nil
+function Config:set_build_target(target)
+  self.build_target = target
+  self._build_target_from_preset = false
+end
+
 ---Update build target from build preset
-function Config:update_build_target()
+---@param opts? { preserve_manual?: boolean }
+function Config:update_build_target(opts)
+  local preserve_manual = opts and opts.preserve_manual == true
+  if preserve_manual and self.build_target ~= nil and not self._build_target_from_preset then
+    return
+  end
+
+  local function clear_preset_target()
+    if self._build_target_from_preset then
+      self.build_target = nil
+      self._build_target_from_preset = false
+    end
+  end
+
   local presets_exists = self.base_settings.use_preset and Presets.exists(self.cwd)
   if not presets_exists then
+    clear_preset_target()
     return
   end
 
   local presets = Presets:parse(self.cwd)
   if not presets then
+    clear_preset_target()
     return
   end
+
+  if not self.build_preset then
+    clear_preset_target()
+    return
+  end
+
+  local build_preset = presets:get_build_preset(self.build_preset)
+  if not build_preset or not build_preset:is_valid() then
+    clear_preset_target()
+    return
+  end
+
   if not self.configure_preset then
+    clear_preset_target()
     return
   end
   local configure_preset =
     presets:get_configure_preset(self.configure_preset, { include_hidden = true })
   if not configure_preset then
+    clear_preset_target()
     return
   end
 
-  if not self.build_preset then
-    return
-  end
-  local build_preset = presets:get_build_preset(self.build_preset)
-  if not build_preset then
-    return
-  end
   local build_target = build_preset:get_build_target()
   if build_target ~= nil then
     self.build_target = build_target
+    self._build_target_from_preset = true
+  else
+    clear_preset_target()
   end
 end
 

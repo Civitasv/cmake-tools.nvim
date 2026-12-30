@@ -496,7 +496,7 @@ function M.build(context, api, current_context, opt, callback)
     if config.build_preset then
       local build_preset = presets:get_build_preset(config.build_preset)
       if build_preset and build_preset:is_valid() then
-        config:update_build_target()
+        config:update_build_target({ preserve_manual = true })
         config:update_build_type()
         use_build_preset = true
       end
