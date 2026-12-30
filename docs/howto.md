@@ -694,3 +694,14 @@ This can be useful for users of plugins like [hardtime.nvim](https://github.com/
 `Telescope cmake_tools cmake_files` shows files associated with the cmake-model (CMakeLists files and similar).
 
 Additionaly `CMakeShowTargetFiles` can be used to only show files associated with a specific target.
+
+### neotest (neotest-ctest)
+
+If you want to run C/C++ tests with [neotest](https://github.com/nvim-neotest/neotest), you can use the [neotest-ctest](https://github.com/orjangj/neotest-ctest) adapter alongside `cmake-tools.nvim`. It pairs `neotest` with `ctest` to run tests from frameworks such as GoogleTest and Catch2, while `cmake-tools.nvim` handles configuring and building your CMake project.
+
+Typical workflow:
+
+1. Build your project and test targets with `:CMakeBuild` (and rebuild when you make changes).
+2. Run tests in the current file with `:Neotest run file` (or other `neotest` commands). You do not need to manually symlink `CTestTestfile.cmake`, as `neotest-ctest` detects it automatically up to two levels deep.
+
+For installation, configuration options, and suggested keybindings, see the [neotest-ctest](https://github.com/orjangj/neotest-ctest) README.
