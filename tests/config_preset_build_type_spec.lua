@@ -85,4 +85,65 @@ describe("Config.update_build_type with multi-config presets", function()
       assert.are.equal(build_type, config.build_type)
     end
   end)
+
+  for _, generator in ipairs({ "Ninja Multi-Config", "Xcode", "Visual Studio 17 2022" }) do
+    it(
+      "honors inherited multi-config generator without explicit configuration list: " .. generator,
+      function()
+        local f = assert(io.open(dir .. "/CMakePresets.json", "w"))
+        f:write(vim.json.encode({
+          version = 3,
+          configurePresets = {
+            {
+              name = "base",
+              hidden = true,
+              generator = generator,
+              binaryDir = "${sourceDir}/build",
+            },
+            {
+              name = "default",
+              inherits = "base",
+            },
+          },
+          buildPresets = {
+            { name = "debug", configurePreset = "default", configuration = "Debug" },
+            { name = "release", configurePreset = "default", configuration = "Release" },
+          },
+        }))
+        f:close()
+        assert.are.equal("Release", get_build_type())
+      end
+    )
+  end
+
+  it(
+    "clears stale variant metadata and ignores build presets for other configure presets",
+    function()
+      local f = assert(io.open(dir .. "/CMakePresets.json", "w"))
+      f:write(vim.json.encode({
+        version = 3,
+        configurePresets = {
+          { name = "first", generator = "Ninja Multi-Config", binaryDir = "${sourceDir}/first" },
+          { name = "second", generator = "Ninja Multi-Config", binaryDir = "${sourceDir}/second" },
+        },
+        buildPresets = {
+          { name = "first-release", configurePreset = "first", configuration = "Release" },
+        },
+      }))
+      f:close()
+
+      local config = require("cmake-tools.config"):new(require("cmake-tools.const"))
+      config.cwd = dir
+      config.variant = { buildType = "Debug", linkage = "Static" }
+      config.configure_preset = "first"
+      config.build_preset = "first-release"
+      config:update_build_type()
+      assert.are.equal("Release", config.build_type)
+      assert.is_nil(config.variant)
+
+      config.configure_preset = "second"
+      config:update_build_type()
+      assert.are.equal("Debug", config.build_type)
+    end
+  )
 end)

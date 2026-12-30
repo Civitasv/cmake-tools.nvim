@@ -55,4 +55,32 @@ describe("preset condition and inheritance contracts", function()
     assert.same({ MODE = "child", KEEP = "one", OTHER = "two" }, child.environment)
     assert.equals("child", child.cacheVariables.VALUE)
   end)
+
+  it("inherits generator from parent presets and expands generator macros", function()
+    local parents = {
+      grandparent = { name = "grandparent", generator = "Ninja Multi-Config" },
+      first = { name = "first", inherits = "grandparent" },
+      second = { name = "second", generator = "Xcode" },
+    }
+    local inherited = Preset:new(vim.fn.getcwd(), {
+      name = "child",
+      inherits = { "first", "second" },
+      binaryDir = "${sourceDir}/build/${generator}",
+    }, function(name)
+      return parents[name]
+    end)
+    assert.equals("Ninja Multi-Config", inherited.generator)
+    assert.is_true(inherited:is_multi_config())
+    assert.equals("./build/Ninja Multi-Config", inherited.binaryDirExpanded)
+
+    local overridden = Preset:new(vim.fn.getcwd(), {
+      name = "override",
+      inherits = "grandparent",
+      generator = "Ninja",
+    }, function(name)
+      return parents[name]
+    end)
+    assert.equals("Ninja", overridden.generator)
+    assert.is_false(overridden:is_multi_config())
+  end)
 end)

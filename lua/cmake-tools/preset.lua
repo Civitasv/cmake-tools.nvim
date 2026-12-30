@@ -302,6 +302,7 @@ local function parseTree(self, get_preset)
       for _, parent in ipairs(current.inheritedPresets) do
         current.environment = vim.tbl_deep_extend("keep", current.environment, parent.environment)
         current.binaryDir = current.binaryDir or parent.binaryDir
+        current.generator = current.generator or parent.generator
         current.cacheVariables =
           vim.tbl_deep_extend("keep", current.cacheVariables, parent.cacheVariables)
       end
@@ -338,7 +339,10 @@ end
 
 ---@return boolean
 function Preset:is_multi_config()
-  local generator = self.generator or ""
+  local generator = self.generator
+  if type(generator) ~= "string" then
+    return false
+  end
   return generator == "Ninja Multi-Config"
     or generator == "Xcode"
     or generator == "Visual Studio"
@@ -353,10 +357,10 @@ function Preset:get_build_configuration_types()
   if self.cacheVariables == nil then
     return nil
   end
-  if self.cacheVariables.CMAKE_CONFIGURATION_TYPES == nil then
+  local configuration_types = self.cacheVariables.CMAKE_CONFIGURATION_TYPES
+  if type(configuration_types) ~= "string" then
     return nil
   end
-  local configuration_types = self.cacheVariables.CMAKE_CONFIGURATION_TYPES
 
   return utils.split_string_by_delimiter(configuration_types, ";")
 end

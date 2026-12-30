@@ -150,7 +150,11 @@ function M.select_configure_preset(context, api, current_context, callback)
         end
         if config.configure_preset ~= choice then
           config.configure_preset = choice
-          config.build_type = presets:get_configure_preset(choice):get_build_type()
+          local configure_preset = presets:get_configure_preset(choice)
+          if configure_preset then
+            config.build_type = configure_preset:get_build_type()
+          end
+          config:update_build_type()
         end
         callback(Result:new(Types.SUCCESS, nil, nil))
       end)
@@ -254,8 +258,6 @@ function M.select_build_preset(context, api, current_context, callback)
           local build_preset = presets:get_build_preset(choice)
 
           if build_preset and build_preset:is_valid() then
-            config:update_build_target()
-
             local associated_configure_preset =
               presets:get_configure_preset(build_preset.configurePreset, { include_hidden = true })
             local associated_configure_preset_name = associated_configure_preset
@@ -268,7 +270,11 @@ function M.select_build_preset(context, api, current_context, callback)
             then
               config.configure_preset = associated_configure_preset_name
             end
+
+            config:update_build_target()
           end
+
+          config:update_build_type()
         end
 
         callback(Result:new(Types.SUCCESS, nil, nil))

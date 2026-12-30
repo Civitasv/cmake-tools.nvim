@@ -225,4 +225,148 @@ describe("real preset workflow", function()
     assert.equals(1, #results)
     assert.equals(require("cmake-tools.types").NOT_SELECT_PRESET, results[1].code)
   end)
+
+  it("updates build_type immediately when selecting a build preset", function()
+    local data = {
+      version = 3,
+      configurePresets = {
+        {
+          name = "base",
+          hidden = true,
+          generator = "Ninja Multi-Config",
+          binaryDir = "${sourceDir}/out/multi",
+        },
+        { name = "multi", inherits = "base" },
+        {
+          name = "single",
+          generator = "Ninja",
+          binaryDir = "${sourceDir}/out/single",
+          cacheVariables = { CMAKE_BUILD_TYPE = "RelWithDebInfo" },
+        },
+      },
+      buildPresets = {
+        { name = "debug", configurePreset = "multi", configuration = "Debug" },
+        { name = "release", configurePreset = "multi", configuration = "Release" },
+      },
+    }
+    vim.fn.writefile({ vim.json.encode(data) }, dir .. "/CMakePresets.json")
+
+    local choice = "release"
+    vim.ui.select = function(items, _, choose)
+      for index, item in ipairs(items) do
+        if item == choice then
+          return choose(item, index)
+        end
+      end
+      error("missing preset: " .. choice)
+    end
+
+    await_result(cmake.select_build_preset)
+    assert.equals("multi", cmake.get_configure_preset())
+    assert.equals("release", cmake.get_build_preset())
+    assert.equals("Release", cmake.get_build_type())
+
+    choice = "debug"
+    await_result(cmake.select_build_preset)
+    assert.equals("Debug", cmake.get_build_type())
+
+    choice = "release"
+    await_result(cmake.select_build_preset)
+    assert.equals("Release", cmake.get_build_type())
+
+    choice = "None"
+    await_result(cmake.select_build_preset)
+    assert.equals("Debug", cmake.get_build_type())
+
+    choice = "single"
+    await_result(cmake.select_configure_preset)
+    assert.equals("RelWithDebInfo", cmake.get_build_type())
+  end)
+
+  it("builds and runs the Release binary with inherited Ninja Multi-Config preset", function()
+    vim.fn.writefile({
+      "cmake_minimum_required(VERSION 3.15)",
+      "project(multi_config_fixture LANGUAGES C)",
+      "add_executable(app main.c)",
+      "target_compile_definitions(app PRIVATE",
+      '  $<$<CONFIG:Debug>:BUILD_MODE="Debug">',
+      '  $<$<CONFIG:Release>:BUILD_MODE="Release">',
+      ")",
+    }, dir .. "/CMakeLists.txt")
+    vim.fn.writefile({
+      "#include <stdio.h>",
+      "int main(int argc, char **argv) {",
+      "  if (argc > 1) {",
+      '    FILE *fp = fopen(argv[1], "w");',
+      "    if (!fp) return 1;",
+      "    fputs(BUILD_MODE, fp);",
+      "    fclose(fp);",
+      "  }",
+      "  return 0;",
+      "}",
+    }, dir .. "/main.c")
+    vim.fn.writefile({
+      vim.json.encode({
+        version = 3,
+        configurePresets = {
+          {
+            name = "base",
+            hidden = true,
+            generator = "Ninja Multi-Config",
+            binaryDir = "${sourceDir}/out/${presetName}",
+          },
+          { name = "multi", inherits = "base" },
+        },
+        buildPresets = {
+          { name = "debug", configurePreset = "multi", configuration = "Debug" },
+          { name = "release", configurePreset = "multi", configuration = "Release" },
+        },
+      }),
+    }, dir .. "/CMakePresets.json")
+
+    local choice = "multi"
+    vim.ui.select = function(items, _, choose)
+      for index, item in ipairs(items) do
+        if item == choice then
+          return choose(item, index)
+        end
+      end
+      error("missing preset: " .. choice)
+    end
+
+    await_result(cmake.select_configure_preset)
+    await_result(function(done)
+      cmake.generate({ fargs = {} }, done)
+    end)
+
+    choice = "debug"
+    await_result(cmake.select_build_preset)
+    assert.equals("Debug", cmake.get_build_type())
+    await_result(function(done)
+      cmake.build({ target = "app" }, done)
+    end)
+    local debug_marker = dir .. "/mode_debug.txt"
+    await_result(function(done)
+      cmake.run({ target = "app", args = { debug_marker } }, done)
+    end)
+    assert.same({ "Debug" }, vim.fn.readfile(debug_marker))
+
+    choice = "release"
+    await_result(cmake.select_build_preset)
+    assert.equals("Release", cmake.get_build_type())
+    await_result(function(done)
+      cmake.build({ target = "app" }, done)
+    end)
+    local config = cmake.get_config()
+    config.launch_target = "app"
+    local launch = config:get_launch_target()
+    assert.is_true(launch:is_ok(), launch.message)
+    assert.is_truthy(vim.fs.normalize(launch.data):find("/Release/", 1, true))
+
+    local release_marker = dir .. "/mode_release.txt"
+    await_result(function(done)
+      cmake.run({ target = "app", args = { release_marker } }, done)
+    end)
+    assert.same({ "Release" }, vim.fn.readfile(release_marker))
+  end)
 end)
