@@ -70,3 +70,16 @@ POSIX native terminal suite is replaced on Windows by a native cmd.exe suite.
 Nightly runs the complete POSIX suite. The documented minimum 0.10.4 runs
 initialization and database-copy tests. Real GDB breakpoint/continue and real
 LSP client integration have their own jobs.
+
+## Test runner choice
+
+Keep the built-in runner for regular development and CI. Busted with nlua
+offers test-name filters, spies and richer diffs. Adopting it would add a
+Lua toolchain and a second set of dependencies to bootstrap on every platform.
+Before switching, verify the existing per-suite Neovim process, isolated
+directories, timeout, failure reporting and Windows shards on each platform.
+The current runner keeps these checks reproducible without installing Lua
+packages. The optional Telescope fixture loads its own pinned Plenary copy.
+
+For an unusually long macOS temporary directory, run the optional plugin
+suite with `TMPDIR=/tmp` so that the tmux socket fits the OS path limit.

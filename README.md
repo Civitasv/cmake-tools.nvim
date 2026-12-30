@@ -20,6 +20,8 @@ The goal of this plugin is to offer a comprehensive, convenient, and powerful wo
   - [packer.nvim](https://github.com/wbthomason/packer.nvim): `use 'Civitasv/cmake-tools.nvim'`
   - [vim-plug](https://github.com/junegunn/vim-plug): `Plug 'Civitasv/cmake-tools.nvim'`
 
+Upgrading from v1? Read the [v2 upgrade notes](docs/upgrade.md) for terminal quoting, session migration and Lua API compatibility.
+
 ## :balloon: Configuration
 
 ```lua
