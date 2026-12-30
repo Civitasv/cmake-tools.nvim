@@ -155,16 +155,24 @@ function Presets:parse(cwd)
     createPreset(preset)
   end
 
+  local function get_test_preset(name)
+    return instance:get_test_preset(name, { include_hidden = true, include_disabled = true })
+  end
+
   instance.testPresets = instance.testPresets or {}
   for _, test_preset in ipairs(instance.testPresets) do
-    TestPreset.new(cwd, test_preset)
+    TestPreset.new(cwd, test_preset, get_test_preset)
   end
 
   table.insert(instance.testPresets, TestPreset.new(cwd, { name = "None", valid = false }))
 
+  local function get_build_preset(name)
+    return instance:get_build_preset(name, { include_hidden = true, include_disabled = true })
+  end
+
   instance.buildPresets = instance.buildPresets or {}
   for _, build_preset in ipairs(instance.buildPresets) do
-    BuildPreset:new(cwd, build_preset)
+    BuildPreset:new(cwd, build_preset, get_build_preset)
   end
 
   table.insert(instance.buildPresets, BuildPreset:new(cwd, { name = "None", valid = false }))

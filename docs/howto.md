@@ -94,7 +94,7 @@ We provide a list of getters for you.
 ```lua
 cmake.is_cmake_project() -- return if current project is a cmake project
 cmake.has_cmake_preset() -- return if there exists cmake presets configuration
-cmake.get_build_target() -- return current build target
+cmake.get_build_target() -- return current build target(s)
 cmake.get_build_target_path() -- reurn full path of current build target
 cmake.get_launch_target() -- return current launch target
 cmake.get_launch_target_path() -- return full path of current launch target
@@ -403,7 +403,8 @@ return {
     ins_left {
       function()
         local b_target = cmake.get_build_target()
-        return "[" .. (b_target and b_target or "X") .. "]"
+        local target_name = type(b_target) == "table" and table.concat(b_target, ", ") or b_target
+        return "[" .. (target_name and target_name ~= "" and target_name or "X") .. "]"
       end,
       cond = cmake.is_cmake_project,
       on_click = function(n, mouse)
