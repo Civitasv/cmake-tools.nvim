@@ -474,15 +474,53 @@ it looks like:
 
 Calling `:lua RunPerf()` will then run `perf record --call-graph dwarf {target} {launch_args}`.
 
-## Fix errors in quickfix list (Windows/msvc)
+## Fix compiler error parsing in the quickfix list
 
-If the errors and warnings are not being parsed correctly from the build output then navigation via the quickfix list will not function. It is possible that additional errorformats (`:h errorformat`) are required. Adding the following to your init.lua, or other suitable lua file, will enable quickfix support for MSBuild and cl.exe:
+The `quickfix` executor and runner automatically strip ANSI color and control escape sequences
+(such as `-fdiagnostics-color=always`, `-fcolor-diagnostics`, or colored Ninja output) and
+re-parse the full task output when the command finishes so multiline (`%E`/`%C`/`%Z`) and
+directory-stack (`%D`/`%X`) patterns work reliably.
+
+If your toolchain needs custom `errorformat` rules (`:h errorformat`), set the local `efm`
+option on the `quickfix` executor/runner instead of modifying your global `vim.opt.errorformat`.
+`efm` accepts either a single `errorformat` string or a list of pattern strings (joined with `,`).
+
+Example for Clang/GCC:
 ```lua
--- MSBuild:
-vim.opt.errorformat:append([[\ %#%f(%l\,%c):\ %m]])
--- cl.exe:
-vim.opt.errorformat:append([[\ %#%f(%l)\ :\ %#%t%[A-z]%#\ %m]])
+require("cmake-tools").setup {
+  cmake_executor = {
+    name = "quickfix",
+    opts = {
+      efm = {
+        "%f:%l:%c: %trror: %m",
+        "%f:%l:%c: %tarning: %m",
+        "%f:%l:%c: %m",
+        "%D%*\\a[%*\\d]: Entering directory %*[`']%f'",
+        "%X%*\\a[%*\\d]: Leaving directory %*[`']%f'",
+      },
+    },
+  },
+}
 ```
+
+Example for Windows (MSBuild and `cl.exe`):
+```lua
+require("cmake-tools").setup {
+  cmake_executor = {
+    name = "quickfix",
+    opts = {
+      efm = {
+        -- MSBuild:
+        [[\ %#%f(%l\,%c):\ %m]],
+        -- cl.exe:
+        [[\ %#%f(%l)\ %#:\ %#%t%[A-z]%#\ %m]],
+      },
+    },
+  },
+}
+```
+
+Leaving `efm = nil` (the default) falls back to Neovim's global `&errorformat`.
 
 ## Experimental: Additional command runners (executors)
 
