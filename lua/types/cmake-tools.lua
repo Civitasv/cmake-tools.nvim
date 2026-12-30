@@ -121,6 +121,7 @@
 ---@class cmake.SetupOptions
 ---@field cmake_command? string
 ---@field ctest_command? string
+---@field ctest_extra_args? string[]
 ---@field ctest_show_labels? boolean
 ---@field cmake_use_preset? boolean
 ---@field cmake_regenerate_on_save? boolean

@@ -17,6 +17,7 @@ local kits = require("cmake-tools.kits")
 ---@field build_options string[]
 ---@field show_disabled_build_presets boolean
 ---@field ctest_show_labels boolean
+---@field ctest_extra_args string[]
 
 ---@class Config
 ---@field cmake_kits_path? string
@@ -55,6 +56,7 @@ function Config:new(const)
       build_options = {},
       show_disabled_build_presets = true,
       ctest_show_labels = false,
+      ctest_extra_args = {},
     }, -- general config
     target_settings = {}, -- target specific config
     env_script = " ",
@@ -71,6 +73,7 @@ function Config:new(const)
 
   obj.base_settings.show_disabled_build_presets = const.cmake_show_disabled_build_presets
   obj.base_settings.ctest_show_labels = const.ctest_show_labels
+  obj.base_settings.ctest_extra_args = vim.deepcopy(const.ctest_extra_args or {})
 
   obj.executor = vim.deepcopy(const.cmake_executor)
   obj.runner = vim.deepcopy(const.cmake_runner)
@@ -188,6 +191,11 @@ end
 ---@return boolean
 function Config:ctest_show_labels()
   return self.base_settings.ctest_show_labels
+end
+
+---@return string[]
+function Config:ctest_extra_args()
+  return self.base_settings.ctest_extra_args and self.base_settings.ctest_extra_args or {}
 end
 
 ---@return cmake.Result

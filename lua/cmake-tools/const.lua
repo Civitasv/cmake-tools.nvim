@@ -2,12 +2,14 @@ local osys = require("cmake-tools.osys")
 ---@class Const
 ---@field cmake_kits_path? string
 ---@field lsp_type? "clangd"|"ccls"
+---@field ctest_extra_args string[]
 ---@field cmake_build_directory cmake.Directory
 ---@field cmake_executor cmake.BackendConfig
 ---@field cmake_runner cmake.BackendConfig
 local const = {
   cmake_command = "cmake", -- this is used to specify cmake command path
   ctest_command = "ctest", -- this is used to specify ctest command path
+  ctest_extra_args = {}, -- this is used to specify extra arguments for ctest
   ctest_show_labels = false, -- show test labels in the test picker (when true, labels from ctest are shown as filterable entries)
   cmake_use_preset = true, -- when `false`, this is used to define if the `--preset` option should be use on cmake commands
   cmake_regenerate_on_save = true, -- auto generate when save CMakeLists.txt

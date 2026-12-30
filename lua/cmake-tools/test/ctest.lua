@@ -1,10 +1,32 @@
 local Job = require("cmake-tools.job")
 local utils = require("cmake-tools.utils")
 
+---@class cmake.CTestEntry
+---@field name string
+---@field labels string[]
+
+---@class cmake.CTestLabelCount
+---@field label string
+---@field count integer
+
+---@class cmake.CTestRunOpts
+---@field preset? string
+---@field build_dir? string
+---@field label? string
+---@field test_name? string
+---@field fargs? string[]
+---@field args? string|string[]
+
 local ctest = {
+  ---@type cmake.Job?
   job = nil,
 }
 
+---@param build_dir string
+---@param preset_name? string
+---@param callback fun(tests: cmake.CTestEntry[])
+---@param ctest_command? string
+---@param cwd? string
 function ctest.list_all_tests(build_dir, preset_name, callback, ctest_command, cwd)
   local args
   if preset_name then
@@ -49,8 +71,8 @@ function ctest.list_all_tests(build_dir, preset_name, callback, ctest_command, c
 end
 
 --- Collect all labels from test objects with counts
---- @param tests { name: string, labels: string[] }[]
---- @return { label: string, count: number }[] sorted list of labels with their test counts
+---@param tests cmake.CTestEntry[]
+---@return cmake.CTestLabelCount[] sorted list of labels with their test counts
 function ctest.get_all_labels(tests)
   local label_counts = {}
   for _, test in ipairs(tests) do
@@ -69,6 +91,11 @@ function ctest.get_all_labels(tests)
   return labels
 end
 
+---@param ctest_command string
+---@param env cmake.Environment
+---@param config Config
+---@param opt? cmake.CTestRunOpts
+---@param callback? cmake.Callback
 function ctest.run(ctest_command, env, config, opt, callback)
   opt = opt or {}
 
@@ -85,11 +112,16 @@ function ctest.run(ctest_command, env, config, opt, callback)
     vim.list_extend(args, { "-R", opt.test_name })
   end
 
+  local extra_args = config and config.base_settings and config.base_settings.ctest_extra_args
+  if type(extra_args) == "table" and #extra_args > 0 then
+    vim.list_extend(args, extra_args)
+  end
+
   if opt.fargs and #opt.fargs > 0 then
     vim.list_extend(args, opt.fargs)
   elseif type(opt.args) == "table" then
     vim.list_extend(args, opt.args)
-  elseif opt.args then
+  elseif type(opt.args) == "string" and opt.args ~= "" then
     table.insert(args, opt.args)
   end
 

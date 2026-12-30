@@ -134,7 +134,22 @@ local base_types = {
   build_options = "table",
   show_disabled_build_presets = "boolean",
   ctest_show_labels = "boolean",
+  ctest_extra_args = "table",
 }
+
+---@param value unknown
+---@return boolean
+local function is_string_list(value)
+  if type(value) ~= "table" or not vim.islist(value) then
+    return false
+  end
+  for _, item in ipairs(value) do
+    if type(item) ~= "string" then
+      return false
+    end
+  end
+  return true
+end
 
 local function validate(data)
   if type(data) ~= "table" then
@@ -166,8 +181,9 @@ local function validate(data)
   if type(data.base_settings) == "table" then
     result.base_settings = {}
     for key, kind in pairs(base_types) do
-      if type(data.base_settings[key]) == kind then
-        result.base_settings[key] = data.base_settings[key]
+      local value = data.base_settings[key]
+      if type(value) == kind and (key ~= "ctest_extra_args" or is_string_list(value)) then
+        result.base_settings[key] = value
       end
     end
   end
