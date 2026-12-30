@@ -21,6 +21,7 @@ local kits = require("cmake-tools.kits")
 ---@class Config
 ---@field cmake_kits_path? string
 ---@field build_directory Path
+---@field private _build_forward_slashes boolean
 ---@field query_directory Path
 ---@field reply_directory Path
 ---@field build_type string?
@@ -79,6 +80,9 @@ end
 
 ---@return string
 function Config:build_directory_path()
+  if self._build_forward_slashes then
+    return (self.build_directory.filename:gsub("\\", "/"))
+  end
   return self.build_directory.filename
 end
 
@@ -111,13 +115,14 @@ function Config:update_build_dir(build_dir, no_expand_build_dir)
     )
   end
 
-  if require("cmake-tools.osys").iswin32 then
-    build_dir = build_dir:gsub("/", "\\")
-  end
-
   local build_path = Path:new(build_dir)
+  -- Neovim can supply absolute Windows paths with forward slashes. Preserve
+  -- that spelling for session round trips, while Path keeps native joins.
+  self._build_forward_slashes = Path.sep == "\\"
+    and build_path:is_absolute()
+    and not build_dir:find("\\", 1, true)
   if build_path:is_absolute() then
-    self.build_directory = Path:new(build_dir)
+    self.build_directory = build_path
     self.query_directory = Path:new(build_dir, ".cmake", "api", "v1", "query")
     self.reply_directory = Path:new(build_dir, ".cmake", "api", "v1", "reply")
   else
