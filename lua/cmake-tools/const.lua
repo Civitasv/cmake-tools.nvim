@@ -159,6 +159,7 @@ const_mt.__index = const_mt
 function const_mt.setup(values)
   local merged = vim.tbl_deep_extend("force", vim.deepcopy(defaults), values or {})
   const.cmake_kits_path = nil
+  const.lsp_type = nil
   for k, v in pairs(merged) do
     const[k] = v
   end

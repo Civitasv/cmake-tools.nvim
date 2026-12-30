@@ -4,21 +4,88 @@
 
 There are three ways:
 
-- Use softlink: Firstly, you should set `cmake_compile_commands_options.action` to `soft_link`, then, this plugin will automatically make a softlink to compile_commands.json after generation.
-- Copy compile_commands.json: Set `cmake_compile_commands_options.action` to `copy` then the plugin will automatically copy compile_commands.json to directory specified by `cmake_compile_commands_options.target` after generation.
-- Use lsp: If you're using clangd or ccls configured through [lspconfig](https://github.com/neovim/nvim-lspconfig) you can
-  set your compilation database directory to your active build directory by calling a hook in your on_new_config callback provided by lspconfig. You need to set `cmake_compile_commands_options.action` to `none` to disable softlink and copy.
+- Use softlink: Set `cmake_compile_commands_options.action` to `"soft_link"`, and this plugin will automatically create or update a softlink to `compile_commands.json` after generation.
+- Copy compile_commands.json: Set `cmake_compile_commands_options.action` to `"copy"`, and this plugin will automatically copy `compile_commands.json` to the directory specified by `cmake_compile_commands_options.target` after generation.
+- Use lsp: Set `cmake_compile_commands_options.action` to `"lsp"` so this plugin refreshes running `clangd` or `ccls` clients with your active build directory after generation. (Setting `action` to `"none"` disables all `compile_commands.json` actions, including LSP refresh.)
+
+### Neovim 0.11+ / 0.12+ (built-in `vim.lsp.config` & `vim.lsp.enable`)
+
+With Neovim's built-in LSP API, no `on_new_config` hook or `:LspRestart` command is required:
 
 ```lua
-require('lspconfig').clangd.setup{
-    on_new_config = function(new_config, new_cwd)
-        local status, cmake = pcall(require, "cmake-tools")
-        if status then
-            cmake.clangd_on_new_config(new_config)
+require("cmake-tools").setup({
+  cmake_compile_commands_options = {
+    action = "lsp",
+  },
+})
+
+vim.lsp.config("clangd", {
+  cmd = { "clangd" },
+})
+vim.lsp.enable("clangd")
+```
+
+After `:CMakeGenerate` (or switching build directories/presets), `cmake-tools` automatically detects running `clangd` or `ccls` clients matching the current CMake workspace, updates `--compile-commands-dir=<build_dir>` (for `clangd`) or `init_options.compilationDatabaseDirectory` (for `ccls`), and restarts only the matching client via Neovim's native LSP API.
+
+#### Optional: inject `--compile-commands-dir` on initial startup (e.g. LazyVim / Neovim 0.12+)
+
+If you also want `--compile-commands-dir` applied on the very first `clangd` startup before running `:CMakeGenerate`, or when manually restarting with `:lsp restart`, wrap `cmd` as a function:
+
+```lua
+return {
+  {
+    "Civitasv/cmake-tools.nvim",
+    opts = {
+      cmake_compile_commands_options = {
+        action = "lsp",
+      },
+    },
+  },
+  {
+    "neovim/nvim-lspconfig",
+    opts = function(_, opts)
+      local clangd = opts.servers and opts.servers.clangd
+      if not clangd or type(clangd.cmd) ~= "table" then
+        return
+      end
+
+      local base = clangd.cmd
+      clangd.cmd = function(dispatchers, _)
+        local cmd = vim.deepcopy(base)
+        local ok, cmake = pcall(require, "cmake-tools")
+        if ok then
+          cmake.clangd_on_new_config({ cmd = cmd })
         end
+        return vim.lsp.rpc.start(cmd, dispatchers)
+      end
     end,
+  },
 }
 ```
+
+<details>
+  <summary>Legacy <code>nvim-lspconfig</code> setup (Neovim 0.10 / <code>lspconfig.*.setup</code> with <code>on_new_config</code>)</summary>
+
+If you use legacy `nvim-lspconfig` with `setup()` and `:LspRestart`, set `cmake_compile_commands_options.action` to `"lsp"` and call `clangd_on_new_config` (or `ccls_on_new_config`) from `on_new_config`:
+
+```lua
+require("cmake-tools").setup({
+  cmake_compile_commands_options = {
+    action = "lsp",
+  },
+})
+
+require("lspconfig").clangd.setup({
+  on_new_config = function(new_config, _)
+    local ok, cmake = pcall(require, "cmake-tools")
+    if ok then
+      cmake.clangd_on_new_config(new_config)
+    end
+  end,
+})
+```
+
+</details>
 
 ## Mimic UI of cmake-tools toolbar in visual-studio-code
 

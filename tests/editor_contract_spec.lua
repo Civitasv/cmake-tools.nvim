@@ -215,4 +215,206 @@ describe("editor autocmd ownership", function()
       ccls.init_options.compilationDatabaseDirectory
     )
   end)
+
+  it("clears lsp_type on repeated setup", function()
+    local cmake = require("cmake-tools")
+    local const = require("cmake-tools.const")
+    cmake.setup({ cmake_regenerate_on_save = false, cmake_virtual_text_support = false })
+    cmake.clangd_on_new_config({ cmd = { "clangd" } })
+    assert.equals("clangd", const.lsp_type)
+    cmake.setup({ cmake_regenerate_on_save = false, cmake_virtual_text_support = false })
+    assert.is_nil(const.lsp_type)
+  end)
+
+  it("auto-detects workspace clangd and ccls clients without legacy hooks", function()
+    local root = vim.fn.getcwd()
+    local base = vim.fn.tempname()
+    local dir = base .. "/project-two"
+    local sibling = base .. "/project"
+    vim.fn.mkdir(dir .. "/build", "p")
+    vim.fn.mkdir(sibling, "p")
+    vim.fn.writefile({ "cmake_minimum_required(VERSION 3.15)" }, dir .. "/CMakeLists.txt")
+    vim.cmd("cd " .. vim.fn.fnameescape(dir))
+
+    local cmake = require("cmake-tools")
+    local const = require("cmake-tools.const")
+    cmake.setup({
+      cmake_build_directory = dir .. "/build",
+      cmake_regenerate_on_save = false,
+      cmake_virtual_text_support = false,
+      cmake_compile_commands_options = { action = "lsp" },
+    })
+    assert.is_nil(const.lsp_type)
+
+    local buf = vim.api.nvim_create_buf(false, true)
+    local stopped = {}
+    local started = {}
+    local attached = {}
+    local next_id = 100
+    local fake_clients = {
+      clangd = {
+        {
+          id = 1,
+          name = "clangd",
+          config = {
+            name = "clangd",
+            cmd = { "clangd", "--compile-commands-dir=/stale" },
+            root_dir = dir,
+          },
+          attached_buffers = { [buf] = true },
+          stop = function(self)
+            table.insert(stopped, self.id)
+          end,
+        },
+        {
+          id = 2,
+          name = "clangd",
+          config = {
+            name = "clangd",
+            cmd = { "clangd" },
+            root_dir = sibling,
+          },
+          attached_buffers = { [buf] = true },
+          stop = function(self)
+            table.insert(stopped, self.id)
+          end,
+        },
+      },
+      ccls = {
+        {
+          id = 3,
+          name = "ccls",
+          config = {
+            name = "ccls",
+            cmd = { "ccls" },
+            root_dir = dir,
+          },
+          attached_buffers = { [buf] = true },
+          stop = function(self)
+            table.insert(stopped, self.id)
+          end,
+        },
+      },
+    }
+
+    local old_get_clients = vim.lsp.get_clients
+    local old_start = vim.lsp.start
+    local old_attach = vim.lsp.buf_attach_client
+    vim.lsp.get_clients = function(filter)
+      return fake_clients[filter and filter.name] or {}
+    end
+    vim.lsp.start = function(cfg, opts)
+      next_id = next_id + 1
+      table.insert(started, { id = next_id, config = cfg, opts = opts })
+      return next_id
+    end
+    vim.lsp.buf_attach_client = function(b, id)
+      table.insert(attached, { buf = b, id = id })
+      return true
+    end
+
+    local ok, err = pcall(cmake.configure_compile_commands)
+
+    vim.lsp.get_clients = old_get_clients
+    vim.lsp.start = old_start
+    vim.lsp.buf_attach_client = old_attach
+    vim.api.nvim_buf_delete(buf, { force = true })
+    vim.cmd("cd " .. vim.fn.fnameescape(root))
+    vim.fn.delete(base, "rf")
+
+    assert.is_true(ok, err)
+    assert.is_nil(const.lsp_type)
+    assert.equals(2, #started)
+    local expected_build = vim.fs.normalize(dir .. "/build")
+    assert.equals("clangd", started[1].config.name)
+    assert.same(
+      { "clangd", "--compile-commands-dir=" .. expected_build },
+      { started[1].config.cmd[1], (started[1].config.cmd[2]:gsub("\\", "/")) }
+    )
+    assert.equals("ccls", started[2].config.name)
+    assert.equals(
+      expected_build,
+      vim.fs.normalize(started[2].config.init_options.compilationDatabaseDirectory)
+    )
+    assert.same({ 1, 3 }, stopped)
+  end)
+
+  it("refreshes functional cmd and detached clients without invoking :lsp restart", function()
+    local root = vim.fn.getcwd()
+    local dir = vim.fn.tempname()
+    vim.fn.mkdir(dir .. "/build", "p")
+    vim.fn.writefile({ "cmake_minimum_required(VERSION 3.15)" }, dir .. "/CMakeLists.txt")
+    vim.cmd("cd " .. vim.fn.fnameescape(dir))
+
+    local cmake = require("cmake-tools")
+    cmake.setup({
+      cmake_build_directory = dir .. "/build",
+      cmake_regenerate_on_save = false,
+      cmake_virtual_text_support = false,
+      cmake_compile_commands_options = { action = "lsp" },
+    })
+
+    local transport = function() end
+    cmake.clangd_on_new_config({ cmd = transport })
+
+    local lsp_cmd_calls = {}
+    local old_cmd = vim.cmd
+    vim.cmd = function(cmd)
+      if type(cmd) == "string" and cmd:match("^lsp%s") then
+        table.insert(lsp_cmd_calls, cmd)
+        return
+      end
+      return old_cmd(cmd)
+    end
+
+    local stopped = {}
+    local started = {}
+    local old_get_clients = vim.lsp.get_clients
+    local old_start = vim.lsp.start
+    vim.lsp.get_clients = function(filter)
+      if filter and filter.name == "clangd" then
+        return {
+          {
+            id = 7,
+            name = "clangd",
+            config = { name = "clangd", cmd = transport, root_dir = dir },
+            attached_buffers = {},
+            stop = function(self)
+              table.insert(stopped, self.id)
+            end,
+          },
+        }
+      end
+      return {}
+    end
+    vim.lsp.start = function(cfg, opts)
+      table.insert(started, { config = cfg, opts = opts })
+      return 8
+    end
+
+    local ok, err = pcall(cmake.configure_compile_commands)
+
+    vim.lsp.get_clients = old_get_clients
+    vim.lsp.start = old_start
+    vim.cmd = old_cmd
+    vim.cmd("cd " .. vim.fn.fnameescape(root))
+    vim.fn.delete(dir, "rf")
+
+    assert.is_true(ok, err)
+    assert.same({}, lsp_cmd_calls)
+    assert.equals(1, #started)
+    assert.equals(transport, started[1].config.cmd)
+    assert.is_false(started[1].opts.attach)
+    assert.same({ 7 }, stopped)
+  end)
+
+  it("ignores lsp config hooks when called without an active project context", function()
+    local Editor = require("cmake-tools.editor")
+    local clangd = { cmd = { "clangd" } }
+    local ccls = {}
+    Editor.clangd_on_new_config(nil, clangd)
+    Editor.ccls_on_new_config(nil, ccls)
+    assert.same({ "clangd" }, clangd.cmd)
+    assert.is_nil(ccls.init_options)
+  end)
 end)

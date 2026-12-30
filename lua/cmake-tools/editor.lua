@@ -59,77 +59,135 @@ function M.compile_commands_from_soft_link(context)
   publish_database(context, utils.softlink)
 end
 
----@param context cmake.ProjectContext
-function M.compile_commands_from_lsp(context)
-  local config = context.config
-  local const = context.settings
-  if not config:has_build_directory() or not const.lsp_type then
-    return
-  end
+---@type ("clangd"|"ccls")[]
+local supported_lsp_types = { "clangd", "ccls" }
 
-  for _, client in ipairs(vim.lsp.get_clients({ name = const.lsp_type })) do
-    local root = client.config.root_dir
-    if
-      type(root) == "string"
-      and root ~= ""
-      and vim.startswith(Path.key(config.cwd) .. "/", Path.key(root) .. "/")
-    then
-      local buffers = vim.lsp.get_buffers_by_client_id(client.id)
-      if vim.fn.exists(":LspRestart") == 2 then
-        vim.cmd("LspRestart " .. tostring(client.id))
-      elseif vim.lsp.start and #buffers > 0 then
-        local new_config = vim.deepcopy(client.config)
-        if const.lsp_type == "clangd" then
-          M.clangd_on_new_config(context, new_config)
-        else
-          M.ccls_on_new_config(context, new_config)
-        end
-        local id = vim.lsp.start(new_config, {
-          bufnr = buffers[1],
-          reuse_client = function()
-            return false
-          end,
-        })
-        if id then
-          for _, buf in ipairs(buffers) do
-            vim.lsp.buf_attach_client(buf, id)
-          end
-          vim.lsp.stop_client(client.id)
-        end
-      end
-    end
-  end
-end
-
----@param context cmake.ProjectContext
+---@param config Config
 ---@param new_config vim.lsp.ClientConfig
-function M.clangd_on_new_config(context, new_config)
-  local config = context.config
-  local const = context.settings
-  const.lsp_type = "clangd"
-
+local function apply_clangd_config(config, new_config)
   local cmd = new_config.cmd
   if type(cmd) ~= "table" then
     return
   end
   local arg = "--compile-commands-dir=" .. config:build_directory_path()
   for index = #cmd, 1, -1 do
-    if cmd[index]:find("^%-%-compile%-commands%-dir=") then
+    if type(cmd[index]) == "string" and cmd[index]:find("^%-%-compile%-commands%-dir=") then
       table.remove(cmd, index)
     end
   end
   table.insert(cmd, arg)
 end
 
----@param context cmake.ProjectContext
+---@param config Config
 ---@param new_config vim.lsp.ClientConfig
-function M.ccls_on_new_config(context, new_config)
-  local config = context.config
-  local const = context.settings
-  const.lsp_type = "ccls"
-
+local function apply_ccls_config(config, new_config)
   new_config.init_options = new_config.init_options or {}
   new_config.init_options.compilationDatabaseDirectory = config:build_directory_path()
+end
+
+---@param client vim.lsp.Client
+---@return integer[]
+local function get_attached_buffers(client)
+  local raw = type(client.attached_buffers) == "table" and vim.tbl_keys(client.attached_buffers)
+    or vim.lsp.get_buffers_by_client_id(client.id)
+  local buffers = {}
+  for _, buf in ipairs(raw) do
+    if vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_buf_is_loaded(buf) then
+      table.insert(buffers, buf)
+    end
+  end
+  table.sort(buffers)
+  return buffers
+end
+
+---@param client vim.lsp.Client
+local function stop_client(client)
+  if type(client.stop) == "function" then
+    client:stop()
+  else
+    vim.lsp.stop_client(client.id)
+  end
+end
+
+---@param context cmake.ProjectContext
+function M.compile_commands_from_lsp(context)
+  local config = context.config
+  local const = context.settings
+  if not config:has_build_directory() then
+    return
+  end
+
+  local lsp_names = const.lsp_type and { const.lsp_type } or supported_lsp_types
+  local has_legacy_restart = const.lsp_type ~= nil and vim.fn.exists(":LspRestart") == 2
+
+  for _, lsp_name in ipairs(lsp_names) do
+    for _, client in ipairs(vim.lsp.get_clients({ name = lsp_name })) do
+      local root = client.config.root_dir
+      if
+        not (client.is_stopped and client:is_stopped())
+        and type(root) == "string"
+        and root ~= ""
+        and vim.startswith(Path.key(config.cwd) .. "/", Path.key(root) .. "/")
+      then
+        if has_legacy_restart then
+          vim.cmd("LspRestart " .. tostring(client.id))
+        elseif vim.lsp.start then
+          local new_config = vim.deepcopy(client.config)
+          if lsp_name == "clangd" then
+            apply_clangd_config(config, new_config)
+          elseif lsp_name == "ccls" then
+            apply_ccls_config(config, new_config)
+          end
+
+          local buffers = get_attached_buffers(client)
+          if #buffers > 0 then
+            local id = vim.lsp.start(new_config, {
+              bufnr = buffers[1],
+              reuse_client = function()
+                return false
+              end,
+            })
+            if id then
+              for index = 2, #buffers do
+                vim.lsp.buf_attach_client(buffers[index], id)
+              end
+              stop_client(client)
+            end
+          elseif vim.fn.has("nvim-0.11") == 1 then
+            local id = vim.lsp.start(new_config, {
+              attach = false,
+              reuse_client = function()
+                return false
+              end,
+            })
+            if id then
+              stop_client(client)
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+---@param context? cmake.ProjectContext
+---@param new_config vim.lsp.ClientConfig
+function M.clangd_on_new_config(context, new_config)
+  if not context then
+    return
+  end
+  context.settings.lsp_type = "clangd"
+  apply_clangd_config(context.config, new_config)
+end
+
+---@param context? cmake.ProjectContext
+---@param new_config vim.lsp.ClientConfig
+function M.ccls_on_new_config(context, new_config)
+  if not context then
+    return
+  end
+  context.settings.lsp_type = "ccls"
+  apply_ccls_config(context.config, new_config)
 end
 
 ---@param context cmake.ProjectContext
