@@ -168,7 +168,7 @@ describe("configuration and preset contracts", function()
       opts.args
     )
     assert.equals("setup", opts.env_script)
-    assert.same({ "MODE=dev" }, opts.env)
+    assert.same({ MODE = "dev" }, opts.env)
   end)
 
   it("expands kit and variant macros without replacing the stored template", function()

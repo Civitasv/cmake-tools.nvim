@@ -22,6 +22,8 @@ local _terminal = {
   id_old = nil, -- Old id to keep track of the buffer
 }
 
+local active
+
 local last_run_config = {
   build_dir = nil,
   launch_cmd = nil,
@@ -37,9 +39,10 @@ function _terminal.has_active_job(opts)
     local child_procs = vim.api.nvim_get_proc_children(main_pid)
 
     if next(child_procs) then
+      if active and active.buffer == _terminal.id then
+        active.saw_child = true
+      end
       return true
-    else
-      return false
     end
   end
 
@@ -511,8 +514,10 @@ function _terminal.get_buffers_with_prefix(prefix)
   return filtered_buffers
 end
 
+-- Use Neovim's private temporary directory, removed at editor exit.
+local tmp_dir = vim.fn.tempname()
 local get_tmp_dir = function()
-  return vim.fn.stdpath("data") .. "/cmake-tools-tmp/" .. vim.uv.os_getpid()
+  return tmp_dir
 end
 
 ---@param file_name string name of the file
@@ -524,10 +529,8 @@ end
 ---@param file_name string
 local create_tmp_file = function(file_name)
   vim.fn.mkdir(get_tmp_dir(), "p")
-  local tmp_file = io.open(get_tmp_file_path(file_name), "w")
-  if tmp_file then
-    tmp_file:close()
-  end
+  local tmp_file = assert(io.open(get_tmp_file_path(file_name), "w"))
+  tmp_file:close()
 end
 
 ---@return string
@@ -838,24 +841,70 @@ function _terminal.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output
   end
 
   local channel = vim.api.nvim_buf_get_var(buffer_idx, "terminal_job_id")
-  local function cleanup()
+  local task = { buffer = buffer_idx, saw_child = false }
+  active = task
+  local function finish(code)
+    if active ~= task then
+      return
+    end
+    active = nil
     if script then
       vim.fn.delete(script)
     end
+    if code then
+      -- A cancelled command's shell trailer may still run. Its lock and
+      -- alias must never refer to a subsequent command.
+      vim.fn.delete(get_lock_file_path())
+      tmp_dir = vim.fn.tempname()
+      _terminal.id_old = nil
+    else
+      code = get_last_exit_code()
+    end
+    if opts.close_on_exit and vim.api.nvim_buf_is_valid(buffer_idx) then
+      _terminal.close(opts)
+    end
+    if on_exit then
+      on_exit(code)
+    end
   end
+  task.stop = function()
+    if vim.api.nvim_buf_is_valid(buffer_idx) then
+      local pid = vim.b[buffer_idx].terminal_job_pid
+      local children = pid and vim.api.nvim_get_proc_children(pid) or {}
+      if #children == 0 then
+        -- Discard the line even if the shell has not read it yet.
+        delete_terminal_buffer(buffer_idx)
+      else
+        for _, child in ipairs(children) do
+          vim.uv.kill(child, 9)
+        end
+      end
+    end
+    finish(130)
+  end
+
   local function poll()
-    if not utils.file_exists(get_lock_file_path()) then
-      cleanup()
-      _terminal.handle_exit(opts, on_exit, opts.close_on_exit)
+    if active ~= task then
       return
     end
+    if not utils.file_exists(get_lock_file_path()) then
+      return finish()
+    end
     if not vim.api.nvim_buf_is_valid(buffer_idx) or vim.fn.jobwait({ channel }, 0)[1] ~= -1 then
-      vim.fn.delete(get_lock_file_path())
-      cleanup()
-      if type(on_exit) == "function" then
-        on_exit(1)
+      return finish(1)
+    end
+    -- zsh may skip the entire trailer on SIGINT. Allow the normal
+    -- transition between the command and rm before treating it as interrupted.
+    if _terminal.has_active_job() then
+      task.idle_since = nil
+    elseif task.saw_child then
+      task.idle_since = task.idle_since or vim.uv.now()
+      if vim.uv.now() - task.idle_since >= 150 then
+        if not utils.file_exists(get_lock_file_path()) then
+          return finish()
+        end
+        return finish(130)
       end
-      return
     end
     vim.defer_fn(poll, 25)
   end
@@ -878,32 +927,14 @@ function _terminal.close(opts)
   end
 end
 
-function _terminal.stop(opts)
-  if not _terminal.has_active_job() then
-    return
-  end
-  local main_pid = vim.api.nvim_buf_get_var(_terminal.id, "terminal_job_pid")
-  local child_procs = vim.api.nvim_get_proc_children(main_pid)
-  for _, pid in ipairs(child_procs) do
-    vim.uv.kill(pid, 9)
+function _terminal.stop()
+  if active then
+    active.stop()
   end
 end
 
 function _terminal.is_installed()
   return true
-end
-
---- Handle when a terminal process exists
----@param opts any
----@param on_exit function|nil function to be executed on exit
----@param close_on_exit boolean close the terminal on exit
-function _terminal.handle_exit(opts, on_exit, close_on_exit)
-  if close_on_exit then
-    _terminal.close(opts)
-  end
-  if type(on_exit) == "function" then
-    on_exit(get_last_exit_code()) -- always return success
-  end
 end
 
 return _terminal

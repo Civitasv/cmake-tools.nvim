@@ -142,4 +142,88 @@ describe("native terminal execution", function()
     assert.not_equals(0, code)
     assert.equals(1, count)
   end)
+
+  it("releases a runner after terminal Ctrl-C and accepts a new job", function()
+    if vim.fn.executable("/bin/zsh") == 1 then
+      vim.o.shell = "/bin/zsh"
+    end
+    local utils = require("cmake-tools.utils")
+    local process = require("cmake-tools.process")
+    local runner = { name = "terminal", opts = opts }
+    local results = {}
+    local function done(result)
+      table.insert(results, result)
+    end
+    utils.run("cmake", "", {}, { "-E", "sleep", "15" }, dir, runner, done)
+    assert.is_true(vim.wait(4000, function()
+      return terminal.has_active_job()
+    end))
+    vim.api.nvim_chan_send(vim.bo[terminal.id].channel, "\003")
+    assert.is_true(vim.wait(3000, function()
+      return #results == 1
+    end))
+    assert.is_false(results[1]:is_ok())
+    assert.is_false(process.is_active(terminal))
+    utils.run("cmake", "", {}, { "-E", "true" }, dir, runner, done)
+    assert.is_true(vim.wait(3000, function()
+      return #results == 2
+    end))
+    assert.is_true(results[2]:is_ok())
+  end)
+
+  it("cancels a pending editable command once, before a child exists", function()
+    local results = {}
+    local function done(code)
+      table.insert(results, code)
+    end
+    opts.do_not_add_newline = true
+    terminal.run("cmake", "", {}, { "-E", "false" }, dir, opts, done)
+    terminal.stop(opts)
+    terminal.stop(opts)
+    assert.equals(1, #results)
+    assert.not_equals(0, results[1])
+    opts.do_not_add_newline = false
+    terminal.run("cmake", "", {}, { "-E", "true" }, dir, opts, done)
+    assert.is_true(vim.wait(3000, function()
+      return #results == 2
+    end))
+    assert.equals(0, results[2])
+  end)
+
+  it("configures Ninja with literal kit arguments and environment", function()
+    local root = vim.fn.getcwd()
+    vim.fn.writefile({
+      "cmake_minimum_required(VERSION 3.15)",
+      "project(kit NONE)",
+      'file(WRITE "actual" "$ENV{MODE}|${LABEL}|${CMAKE_GENERATOR}")',
+    }, dir .. "/CMakeLists.txt")
+    vim.fn.writefile({
+      vim.json.encode({
+        {
+          name = "test",
+          generator = "Ninja",
+          environmentVariables = { MODE = "a b" },
+          cmakeSettings = { LABEL = "two words" },
+        },
+      }),
+    }, dir .. "/CMakeKits.json")
+    vim.cmd.cd(vim.fn.fnameescape(dir))
+    local cmake = require("cmake-tools")
+    cmake.setup({
+      cmake_executor = { name = "terminal" },
+      cmake_regenerate_on_save = false,
+      cmake_compile_commands_options = { action = "none" },
+    })
+    cmake.get_config().kit = "test"
+    local result
+    cmake.generate({}, function(value)
+      result = value
+    end)
+    vim.wait(10000, function()
+      return result ~= nil
+    end)
+    vim.cmd.cd(vim.fn.fnameescape(root))
+    assert.is_true(result:is_ok(), result.message)
+    assert.same({ "a b|two words|Ninja" }, vim.fn.readfile(dir .. "/actual"))
+  end)
 end)

@@ -393,12 +393,7 @@ function M.generate(context, api, current_context, opt, callback)
 
   -- cmake kits, if cmake-kits.json doesn't exist, kit_option will
   -- be {env={}, args={}}, so it's okay.
-  local kit_option = kits.build_env_and_args(
-    config.kit,
-    config.executor.name == "terminal",
-    config.cwd,
-    const.cmake_kits_path
-  )
+  local kit_option = kits.build_env_and_args(config.kit, false, config.cwd, const.cmake_kits_path)
 
   config.env_script = kit_option.env_script
   -- vim.print(config.env_script)

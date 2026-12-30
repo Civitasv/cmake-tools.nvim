@@ -61,93 +61,42 @@ function kits.get_by_name(kit_name, cwd, global_kits_path)
   return nil
 end
 
--- given a kit, build an argument list for CMake
-function kits.build_env_and_args(kit_name, escape, cwd, global_kits_path)
-  local kit = kits.get_by_name(kit_name, cwd, global_kits_path)
-  local args = {}
-  local env = {}
-  local env_script = " "
-
-  if not kit then
-    return { env = env, env_script = env_script, args = args } -- silent error (empty arglist) if no config file found
+---Arguments are literal. Only the backend knows how to quote its shell.
+---@param kit_name? string
+---@param _escape boolean Retained for callers of the legacy helper.
+---@param cwd string
+---@param global_kits_path? string
+---@return {env: table<string,string>, env_script: string, args: string[]}
+function kits.build_env_and_args(kit_name, _escape, cwd, global_kits_path)
+  local kit = kits.get_by_name(kit_name, cwd, global_kits_path) or {}
+  local args, env = {}, {}
+  for lang, compiler in pairs(kit.compilers or {}) do
+    table.insert(args, "-DCMAKE_" .. lang .. "_COMPILER:FILEPATH=" .. compiler)
   end
-
-  -- local function to add an argument to `args`
-  local function add_args(as)
-    for _, a in pairs(as) do
-      table.insert(args, a)
-    end
-  end
-
-  local function add_env(ev)
-    for _, a in pairs(ev) do
-      table.insert(env, a)
-    end
-  end
-
-  if kit.environmentSetupScript then
-    env_script = kit.environmentSetupScript
-    -- vim.print(env_script)
-  end
-  -- if exists `compilers` option, then set variable for cmake
-  if kit.compilers then
-    for lang, compiler in pairs(kit.compilers) do
-      if escape then
-        add_args({ "-DCMAKE_" .. lang .. '_COMPILER:FILEPATH="' .. compiler .. '"' })
-      else
-        add_args({ "-DCMAKE_" .. lang .. "_COMPILER:FILEPATH=" .. compiler })
-      end
-    end
-  end
-
-  -- See : https://metricpanda.com/rival-fortress-update-27-compiling-with-clang-on-windows/
   if kit.linker then
-    if escape then
-      table.insert(args, "-DCMAKE_LINKER=" .. '"' .. kit.linker .. '"')
-    else -- Quick Fix Lists
-      table.insert(args, "-DCMAKE_LINKER=" .. kit.linker)
-    end
+    table.insert(args, "-DCMAKE_LINKER=" .. kit.linker)
   end
   if kit.generator then
-    if escape then
-      table.insert(args, "-G" .. '"' .. kit.generator .. '"')
-    else -- Quick Fix Lists
-      table.insert(args, "-G" .. kit.generator)
-    end
+    table.insert(args, "-G" .. kit.generator)
   end
   if kit.host_architecture then
-    table.insert(args, "-T host=" .. kit.host_architecture)
+    table.insert(args, "-Thost=" .. kit.host_architecture)
   end
   if kit.target_architecture then
-    table.insert(args, "-A " .. kit.target_architecture)
+    table.insert(args, "-A" .. kit.target_architecture)
   end
   if kit.toolchainFile then
-    add_args({ "-DCMAKE_TOOLCHAIN_FILE:FILEPATH=" .. kit.toolchainFile })
+    table.insert(args, "-DCMAKE_TOOLCHAIN_FILE:FILEPATH=" .. kit.toolchainFile)
   end
-  if kit.cmakeSettings then
-    for k, v in pairs(kit.cmakeSettings) do
-      if type(v) == "boolean" then
-        if escape then
-          add_args({ "-D" .. k .. ":BOOL=" .. '"' .. string.upper(tostring(v)) .. '"' })
-        else
-          add_args({ "-D" .. k .. ":BOOL=" .. string.upper(tostring(v)) })
-        end
-      else
-        if escape then
-          add_args({ "-D" .. k .. ":STRING=" .. '"' .. v .. '"' })
-        else
-          add_args({ "-D" .. k .. ":STRING=" .. v })
-        end
-      end
-    end
+  for key, value in pairs(kit.cmakeSettings or {}) do
+    local setting = type(value) == "boolean" and ":BOOL=" .. tostring(value):upper()
+      or ":STRING=" .. tostring(value)
+    table.insert(args, "-D" .. key .. setting)
   end
-
-  if kit.environmentVariables then
-    for k, v in pairs(kit.environmentVariables) do
-      add_env({ k .. "=" .. v })
-    end
+  for key, value in pairs(kit.environmentVariables or {}) do
+    env[key] = tostring(value)
   end
-  return { env = env, env_script = env_script, args = args }
+  return { env = env, env_script = kit.environmentSetupScript or " ", args = args }
 end
 
 return kits
