@@ -192,7 +192,8 @@ describe("real CMake project workflow", function()
         extension = name
       end,
     }
-    require("cmake-tools.file_picker").show_target_files = function(target)
+    require("cmake-tools.file_picker").show_target_files = function(target, owner)
+      assert.equals(cmake.get_config(), owner)
       picked = target
     end
     cmake.register_telescope_function()

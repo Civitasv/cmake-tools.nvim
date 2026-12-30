@@ -196,4 +196,34 @@ describe("File API boundaries", function()
     assert(vim.loop.fs_utime(directory, stat.atime.sec, stat.mtime.sec + 2))
     assert.same({ "new" }, config:build_targets_with_sources().data.targets)
   end)
+
+  it("keeps a failed source lookup cached until a fresh reply is published", function()
+    local first = config:build_targets_with_sources()
+    assert.is_false(first:is_ok())
+    assert.equals(first, config:build_targets_with_sources())
+    reply("codemodel-v2-new.json", { configurations = { { name = "Debug", targets = {} } } })
+    local now = vim.uv.fs_stat(config.reply_directory.filename).mtime.sec + 1
+    vim.uv.fs_utime(config.reply_directory.filename, now, now)
+    assert.is_true(config:build_targets_with_sources():is_ok())
+  end)
+
+  it("returns an empty target map and separate error for missing replies", function()
+    local targets, err = config:get_code_model_info()
+    assert.same({}, targets)
+    assert.equals(Types.CANNOT_FIND_CODEMODEL_FILE, err.code)
+  end)
+
+  it("matches source case exactly on POSIX and folds it on Windows", function()
+    reply("codemodel-v2-base.json", {
+      configurations = {
+        { name = "Debug", targets = { { name = "app", jsonFile = "target.json" } } },
+      },
+    })
+    reply(
+      "target.json",
+      { name = "app", type = "UTILITY", paths = { build = "." }, sources = { { path = "Foo.c" } } }
+    )
+    assert.equals(1, #config:targets_for_source(config.cwd .. "/Foo.c"))
+    assert.equals(vim.fn.has("win32"), #config:targets_for_source(config.cwd .. "/foo.c"))
+  end)
 end)

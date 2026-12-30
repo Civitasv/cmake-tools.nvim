@@ -369,9 +369,8 @@ function Config:validate_for_debugging()
   return Result:new(Types.SUCCESS, true, "Yeah, it may be")
 end
 
----@param config Config
----@param opt { has_all: boolean, only_executable: boolean, query_sources: boolean? }
----@return cmake.Result
+---@return table<string,cmake.Target> targets Empty when the model cannot be read.
+---@return cmake.Result? error
 function Config:get_code_model_info()
   return TargetModel.info(self)
 end
@@ -402,7 +401,7 @@ function Config:update_targets()
     and self._virtual_targets.data.sources
   then
     for _, target in ipairs(self._virtual_targets.data.sources) do
-      local key = target.path:gsub("\\", "/"):lower()
+      local key = Path.key(target.path)
       by_path[key] = by_path[key] or {}
       table.insert(by_path[key], { name = target.name, type = target.type })
     end
@@ -423,7 +422,7 @@ function Config:targets_for_source(path)
   if type(path) ~= "string" or not self._virtual_targets_by_path then
     return {}
   end
-  return self._virtual_targets_by_path[path:gsub("\\", "/"):lower()] or {}
+  return self._virtual_targets_by_path[Path.key(path)] or {}
 end
 
 ---@return cmake.Result
@@ -431,7 +430,6 @@ function Config:build_targets_with_sources()
   local context = self._virtual_targets_context
   if
     not self._virtual_targets
-    or not self._virtual_targets:is_ok()
     or not context
     or context.cwd ~= self.cwd
     or context.reply_directory ~= self.reply_directory.filename

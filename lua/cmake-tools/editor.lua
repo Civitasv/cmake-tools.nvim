@@ -1,4 +1,5 @@
 -- Editor integrations own Neovim event registrations and compilation databases.
+local Path = require("cmake-tools.fs_path")
 local utils = require("cmake-tools.utils")
 local Presets = require("cmake-tools.presets")
 local file_picker = require("cmake-tools.file_picker")
@@ -69,7 +70,11 @@ function M.compile_commands_from_lsp(context, api)
 
   for _, client in ipairs(vim.lsp.get_clients({ name = const.lsp_type })) do
     local root = client.config.root_dir
-    if root and root:gsub("\\", "/"):lower() == config.cwd:gsub("\\", "/"):lower() then
+    if
+      type(root) == "string"
+      and root ~= ""
+      and vim.startswith(Path.key(config.cwd) .. "/", Path.key(root) .. "/")
+    then
       local buffers = vim.lsp.get_buffers_by_client_id(client.id)
       if vim.fn.exists(":LspRestart") == 2 then
         vim.cmd("LspRestart " .. tostring(client.id))

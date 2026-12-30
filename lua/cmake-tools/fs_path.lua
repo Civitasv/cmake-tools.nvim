@@ -1,5 +1,11 @@
 local osys = require("cmake-tools.osys")
 
+---@class Path
+---@field filename string
+---@field sep string
+---@field _cwd string
+---@operator div(string|Path):Path
+---@operator concat(string):string
 local Path = {}
 Path.__index = Path
 
@@ -65,11 +71,11 @@ local function clean_join(parts)
   return result
 end
 
----@param ... string|table
+---@param ... string|Path
 ---@return Path
 function Path:new(...)
   local filename = clean_join({ ... })
-  return setmetatable({ filename = filename }, self)
+  return setmetatable({ filename = filename, _cwd = vim.uv.cwd() or "" }, self)
 end
 
 function Path:__tostring()
@@ -127,7 +133,7 @@ end
 function Path:absolute()
   local raw = self.filename
   if not self:is_absolute() then
-    local cwd = vim.uv.cwd() or ""
+    local cwd = self._cwd
     if raw == "" then
       raw = cwd
     else
@@ -195,7 +201,7 @@ function Path:parent()
   return Path:new(head)
 end
 
----@param ... string|table
+---@param ... string|Path
 ---@return Path
 function Path:joinpath(...)
   return Path:new(self, ...)
@@ -206,79 +212,86 @@ function Path:expand()
   return vim.fn.expand(self.filename)
 end
 
-local function split_root_and_parts(abs_path)
-  local root = ""
-  local rest = abs_path
-  if osys.iswin32 then
-    local unc = rest:match("^(\\\\[^\\]+\\[^\\]+)")
-    if unc then
-      root = unc:lower() .. "\\"
-      rest = rest:sub(#unc + 1)
-    elseif rest:match("^%a:\\") then
-      root = rest:sub(1, 3):lower()
-      rest = rest:sub(4)
-    elseif rest:sub(1, 1) == "\\" then
-      root = "\\"
-      rest = rest:sub(2)
-    end
-  elseif rest:sub(1, 1) == "/" then
-    root = "/"
-    rest = rest:sub(2)
-  end
-
-  local parts = {}
-  for seg in rest:gmatch("[^" .. Path.sep .. "]+") do
-    table.insert(parts, seg)
-  end
-  return root, parts
+---Use one comparison policy for editor paths and the source index.
+---@param filename string
+---@return string
+function Path.key(filename)
+  local key = filename:gsub("\\", "/"):gsub("/+$", "")
+  return osys.iswin32 and key:lower() or key
 end
 
 ---@param cwd? string
 ---@return string
 function Path:make_relative(cwd)
-  local target_abs = self:absolute()
-  local base_abs = Path:new(cwd or vim.uv.cwd() or ""):absolute()
-  local target_root, target_parts = split_root_and_parts(target_abs)
-  local base_root, base_parts = split_root_and_parts(base_abs)
-
-  if target_root ~= base_root then
-    return target_abs
+  local base = Path:new(cwd or self._cwd).filename
+  local prefix = base:sub(-1) == Path.sep and base or base .. Path.sep
+  if self.filename == base then
+    self.filename = "."
+  elseif vim.startswith(self.filename, prefix) then
+    self.filename = self.filename:sub(#prefix + 1)
   end
-
-  local common = 0
-  local limit = math.min(#target_parts, #base_parts)
-  for i = 1, limit do
-    local lhs = osys.iswin32 and target_parts[i]:lower() or target_parts[i]
-    local rhs = osys.iswin32 and base_parts[i]:lower() or base_parts[i]
-    if lhs ~= rhs then
-      break
-    end
-    common = i
-  end
-
-  if common == #base_parts and common == #target_parts then
-    return "."
-  end
-
-  local rel = {}
-  for _ = common + 1, #base_parts do
-    table.insert(rel, "..")
-  end
-  for i = common + 1, #target_parts do
-    table.insert(rel, target_parts[i])
-  end
-  return table.concat(rel, Path.sep)
+  return self.filename
 end
 
 ---@param cwd? string
 ---@return string
 function Path:normalize(cwd)
-  local target_abs = self:absolute()
-  local rel = self:make_relative(cwd)
-  if rel ~= ".." and not rel:match("^%.%.[/\\]") and not Path:new(rel):is_absolute() then
-    return rel
+  self:make_relative(cwd)
+  local home = Path:new(vim.uv.os_homedir() or vim.fn.expand("~")).filename .. Path.sep
+  if vim.startswith(self.filename, home) then
+    self.filename = "~" .. Path.sep .. self.filename:sub(#home + 1)
   end
-  return target_abs
+  -- Preserve the mutated display name while simplifying dot segments
+  -- in the return value, as in the v1 Path API.
+  if
+    self.filename:find(".." .. Path.sep, 1, true) or self.filename:find(Path.sep .. "..", 1, true)
+  then
+    if self:is_absolute() then
+      return self:absolute()
+    end
+    local parts = {}
+    for part in self.filename:gmatch("[^" .. Path.sep .. "]+") do
+      if part == ".." then
+        if #parts > 0 then
+          table.remove(parts)
+        end
+      elseif part ~= "." then
+        table.insert(parts, part)
+      end
+    end
+    return table.concat(parts, Path.sep)
+  end
+  return (self.filename:gsub(Path.sep .. "%." .. Path.sep, Path.sep))
+end
+
+---@return string[]
+function Path:parents()
+  local out = {}
+  local path = Path:new(self:absolute())
+  while true do
+    local parent = path:parent()
+    if parent == path then
+      break
+    end
+    table.insert(out, parent.filename)
+    path = parent
+  end
+  return out
+end
+
+---@param text string
+---@param flag string
+---@param mode? integer
+function Path:write(text, flag, mode)
+  local fd = assert(vim.uv.fs_open(self.filename, flag, mode or 438))
+  local count, err = vim.uv.fs_write(fd, text, -1)
+  assert(vim.uv.fs_close(fd))
+  assert(count == #text, err or "Incomplete write")
+end
+
+---@return string[]
+function Path:readlines()
+  return vim.split((self:read():gsub("\r", "")), "\n", { plain = true })
 end
 
 ---@param opts? { parents?: boolean }

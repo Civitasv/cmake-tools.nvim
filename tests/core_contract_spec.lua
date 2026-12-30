@@ -203,7 +203,7 @@ describe("CMake core behavior", function()
     assert.equals("out" .. Path.sep .. "Debug", joined:make_relative(dir))
     assert.equals(".", base:make_relative(dir))
     assert.equals(
-      ".." .. Path.sep .. "sibling",
+      Path:new(dir):parent():joinpath("sibling").filename,
       Path:new(dir):parent():joinpath("sibling"):make_relative(dir)
     )
     assert.equals("out" .. Path.sep .. "Debug", joined:normalize(dir))
@@ -273,5 +273,24 @@ describe("CMake core behavior", function()
     if vim.fn.has("win32") == 0 then
       assert.is_truthy(cmd:find('MODE="two words"', 1, true))
     end
+  end)
+
+  it("preserves Path mutations and file helpers from the v1 build directory", function()
+    local Path = require("cmake-tools.fs_path")
+    local home = Path:new(vim.uv.os_homedir())
+    local src = home:joinpath("src")
+    local outside = home:joinpath("other", "out")
+    assert.equals(outside.filename, outside:make_relative(src.filename))
+    assert.equals("~" .. Path.sep .. "other" .. Path.sep .. "out", outside:normalize(src.filename))
+    assert.equals(outside.filename, outside:joinpath("cache"):parent().filename)
+    assert.equals("~" .. Path.sep .. "other" .. Path.sep .. "out", outside.filename)
+    local inside = src:joinpath("out")
+    assert.equals("out", inside:make_relative(src.filename))
+    assert.equals("out", inside.filename)
+    local file = Path:new(dir, "text")
+    file:write("a\r\n", "w")
+    file:write("b\n", "a")
+    assert.same({ "a", "b", "" }, file:readlines())
+    assert.equals(Path:new(dir).filename, file:parents()[1])
   end)
 end)

@@ -109,11 +109,13 @@ function M.list(config, opt)
   end
 end
 
----@return table
+---@param config Config
+---@return table<string,cmake.Target>
+---@return cmake.Result? error
 function M.info(config)
   local codemodel_targets = config:get_codemodel_targets()
   if codemodel_targets.code ~= Types.SUCCESS then
-    return codemodel_targets
+    return {}, codemodel_targets
   end
 
   local result = {}
@@ -122,7 +124,7 @@ function M.info(config)
   for _, target in ipairs(codemodel_targets) do
     local target_info = config:get_code_model_target_info(target)
     if not target_info then
-      return M.invalid_reply()
+      return {}, M.invalid_reply()
     end
     local name = target_info["name"]
     result[name] = target_info

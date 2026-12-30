@@ -1,3 +1,4 @@
+local Path = require("cmake-tools.fs_path")
 local utils = require("cmake-tools.utils")
 local Types = require("cmake-tools.types")
 local variants = require("cmake-tools.variants")
@@ -493,9 +494,9 @@ end
 local function collect_current_file_targets(all_targets, file)
   local targets = {}
   local display_targets = {}
-  local normalized_file = file:gsub("\\", "/"):lower()
+  local normalized_file = Path.key(file)
   for _, target in ipairs(all_targets.data["sources"]) do
-    if target.path:gsub("\\", "/"):lower() == normalized_file then
+    if Path.key(target.path) == normalized_file then
       table.insert(targets, target.name)
       table.insert(display_targets, target.display_name)
     end
@@ -644,11 +645,11 @@ function M.show_target_files(context, api, current_context, opt)
         if not idx or not current_context():is_current(project) then
           return
         end
-        file_picker.show_target_files(targets[idx])
+        file_picker.show_target_files(targets[idx], config)
       end)
     )
   else
-    file_picker.show_target_files(opt.fargs[1])
+    file_picker.show_target_files(opt.fargs[1], config)
   end
 end
 

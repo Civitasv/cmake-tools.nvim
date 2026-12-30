@@ -287,9 +287,11 @@ function cmake.get_launch_target_path()
   return target_path
 end
 
----@return table?
+---Preserve the public v1 error Result while internal callers always receive a map.
+---@return table<string,cmake.Target>|cmake.Result
 function cmake.get_model_info()
-  return current_config():get_code_model_info()
+  local targets, err = current_config():get_code_model_info()
+  return err or targets
 end
 
 ---@return string[]
