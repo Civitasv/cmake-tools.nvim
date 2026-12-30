@@ -534,6 +534,13 @@ function Config:update_build_target()
   end
 end
 
+---Without binaryDir, cmake --preset runs in the source directory.
+---@param preset ConfigurePreset
+function Config:use_preset_directory(preset)
+  local dir = preset.binaryDirExpanded
+  self:update_build_dir(dir and dir ~= "" and dir or self.cwd)
+end
+
 ---Update build directory from kits or configure preset
 function Config:update_build_directory()
   local kits_config = kits.parse(self.cmake_kits_path, self.cwd)
@@ -560,10 +567,7 @@ function Config:update_build_directory()
 
     -- binaryDir still contains preset macros, so keep it out of the stored
     -- no-expand build dir, which is only expanded for kits and variants
-    local build_directory = configure_preset.binaryDirExpanded
-    if build_directory and build_directory ~= "" then
-      self:update_build_dir(build_directory)
-    end
+    self:use_preset_directory(configure_preset)
   end
 end
 

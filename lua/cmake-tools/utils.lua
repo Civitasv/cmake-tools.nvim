@@ -109,8 +109,13 @@ local function create_parent_directory(path)
   return ok
 end
 
+local function same_file(src, target)
+  local source = vim.uv.fs_realpath(src)
+  return source and source == vim.uv.fs_realpath(target)
+end
+
 function utils.copyfile(src, target)
-  if not utils.file_exists(src) then
+  if not utils.file_exists(src) or same_file(src, target) then
     return
   end
 
@@ -125,7 +130,7 @@ function utils.copyfile(src, target)
 end
 
 function utils.softlink(src, target)
-  if not utils.file_exists(src) then
+  if not utils.file_exists(src) or same_file(src, target) then
     return
   end
 

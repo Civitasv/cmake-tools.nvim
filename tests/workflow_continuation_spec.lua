@@ -359,4 +359,45 @@ describe("asynchronous workflow continuation", function()
     vim.cmd("CMakeClean")
     assert.equals(0, launches)
   end)
+
+  for _, action in ipairs({ "run", "debug" }) do
+    it("stops " .. action .. " after one successful configure without a model", function()
+      local config = cmake.get_config()
+      config.launch_target = "app"
+      config.build_type = "Debug"
+      package.loaded.dap = {
+        run = function()
+          error("unexpected launch")
+        end,
+      }
+      local results = {}
+      cmake[action]({}, function(r)
+        table.insert(results, r)
+      end)
+      pending(success())
+      assert.equals(1, launches)
+      assert.equals(1, #results)
+      assert.equals(require("cmake-tools.types").NOT_CONFIGURED, results[1].code)
+    end)
+  end
+
+  it("completes CTest once for empty discovery and once for cancellation", function()
+    local ctest = require("cmake-tools.test.ctest")
+    cmake.get_config().get_codemodel_targets = success
+    vim.ui.select = function(_, _, cb)
+      cb(nil, nil)
+    end
+    local results = {}
+    for _, tests in ipairs({ {}, { { name = "fixture", labels = {} } } }) do
+      ctest.list_all_tests = function(_, _, cb)
+        cb(tests)
+      end
+      cmake.run_test({}, function(r)
+        table.insert(results, r)
+      end)
+    end
+    assert.equals(2, #results)
+    assert.is_false(results[1]:is_ok())
+    assert.is_false(results[2]:is_ok())
+  end)
 end)

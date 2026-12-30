@@ -53,7 +53,54 @@ local function resolveCacheVariables(self)
   end
 end
 
+-- Translate only the shared subset. In Vim's normal magic mode =, @,
+-- &, %, braces and hyphens are literals. CMake does not use Vim escapes.
+---@param expression string
+---@param value string
+---@return boolean?
+local function matches(expression, value)
+  local pattern = { [[\m\C]] }
+  local i = 1
+  while i <= #expression do
+    local c = expression:sub(i, i)
+    if c == "[" then
+      local last = expression:find("]", i + 1, true)
+      if not last then
+        return nil
+      end
+      local class = expression:sub(i, last)
+      if
+        class:find("\\", 1, true)
+        or class:find("[", 2, true)
+        or class == "[]"
+        or class == "[^]"
+      then
+        return nil
+      end
+      c = class
+      i = last
+    elseif c == "\\" then
+      i = i + 1
+      if i > #expression then
+        return nil
+      end
+      c = vim.fn.escape(expression:sub(i, i), [[\.^$~*[]])
+    elseif ("()+?|~"):find(c, 1, true) then
+      c = "\\" .. c
+    end
+    table.insert(pattern, c)
+    i = i + 1
+  end
+  local ok, matched = pcall(function()
+    return vim.regex(table.concat(pattern)):match_str(value) ~= nil
+  end)
+  if ok then
+    return matched
+  end
+end
+
 local function resolveConditions(self)
+  local unsupported = false
   local function evalCondition(preset)
     local function eval(cond)
       if type(cond) ~= "table" then
@@ -135,9 +182,12 @@ local function resolveConditions(self)
         end
         return not eval(cond.condition)
       elseif ctype == "matches" or ctype == "notMatches" then
-        local regex = vim.regex("\\v" .. expandMacro(self, cond.regex))
-        local matches = regex:match_str(expandMacro(self, cond.string)) ~= nil
-        return (ctype == "matches" and matches) or (ctype == "notMatches" and not matches)
+        local matched = matches(expandMacro(self, cond.regex), expandMacro(self, cond.string))
+        if matched == nil then
+          unsupported = true
+          return true
+        end
+        return (ctype == "matches") == matched
       else
         return true
       end
@@ -170,7 +220,8 @@ local function resolveConditions(self)
   end
   local enabled = checkPreset(self)
 
-  self.disabled = (enabled ~= nil) and (enabled == false)
+  -- Let CMake evaluate unsupported expressions, including nested negations.
+  self.disabled = not unsupported and enabled == false
 end
 
 local function resolveEnvVars(self)

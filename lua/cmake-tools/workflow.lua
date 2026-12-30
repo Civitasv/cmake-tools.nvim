@@ -12,8 +12,9 @@ local Path = require("cmake-tools.fs_path")
 local ctest = require("cmake-tools.test.ctest")
 
 local M = {}
-local unpack = table.unpack or unpack
 
+---@param callback? fun(result: cmake.Result)
+---@return fun(result: cmake.Result)
 local function ensure_callback(callback)
   return type(callback) == "function" and callback or function() end
 end
@@ -164,7 +165,7 @@ function M.run_test(context, api, current_context, opt, callback)
       return
     end
     if #all_tests == 0 then
-      return
+      return callback(Result:new_error(Types.CMAKE_RUN_FAILED, "No CTest tests found"))
     end
 
     local items = {}
@@ -211,7 +212,7 @@ function M.run_test(context, api, current_context, opt, callback)
         return
       end
       if not idx then
-        return
+        return callback(Result:new_error(Types.NOT_SELECT_TEST, "No test selected: cancelled"))
       end
       config.selected_test = choice
       local selected = items[idx]
@@ -244,10 +245,11 @@ function M.generate(context, api, current_context, opt, callback)
   end
 
   local project = context:snapshot()
+  opt = opt or {}
   local clean = opt.bang
   local fargs = opt.fargs or {}
   if clean then
-    return api.clean(function(result)
+    return M.clean(context, function(result)
       if not result:is_ok() then
         callback(result)
         return
@@ -259,107 +261,63 @@ function M.generate(context, api, current_context, opt, callback)
       if config:has_build_directory() then
         utils.rmfile(config.build_directory / "CMakeCache.txt")
       end
-      api.generate({ fargs = fargs }, callback)
+      M.generate(context, api, current_context, { fargs = fargs }, callback)
     end)
   end
 
-  -- if exists presets, preset include all info that cmake
-  -- needed to execute, so we don't use cmake-kits.json and
-  -- cmake-variants.[json|yaml] event they exist.
-  local presets_exists = config.base_settings.use_preset and Presets.exists(config.cwd)
-  if presets_exists then
+  local function configure(args, env)
+    local prepared = config:generate_build_directory()
+    if not prepared:is_ok() then
+      return callback(prepared)
+    end
+    vim.list_extend(args, config:generate_options())
+    vim.list_extend(args, fargs)
+    local configured_project = context:snapshot(true)
+    return utils.execute(
+      const.cmake_command,
+      config.env_script,
+      env,
+      args,
+      config.cwd,
+      config.executor,
+      function(result)
+        if result:is_ok() and current_context():is_current(configured_project) then
+          config:update_targets()
+          api.configure_compile_commands()
+          api.create_regenerate_on_save_autocmd()
+        end
+        callback(result)
+      end
+    )
+  end
+
+  if config.base_settings.use_preset and Presets.exists(config.cwd) then
     local presets = Presets:parse(config.cwd)
-
-    local find_preset = false
-    if config.configure_preset then
-      local configure_preset =
-        presets:get_configure_preset(config.configure_preset, { include_hidden = true })
-      if configure_preset then
-        find_preset = true
-      end
+    local preset = presets:get_configure_preset(config.configure_preset, { include_hidden = true })
+    if not preset and config.build_preset then
+      local build = presets:get_build_preset(config.build_preset)
+      preset = build
+        and presets:get_configure_preset(build.configurePreset, { include_hidden = true })
     end
-
-    if (not config.configure_preset) or (find_preset == false) then
-      -- try to determine the confiure preset based on the build preset
-      if config.build_preset then
-        local build_preset = presets:get_build_preset(config.build_preset)
-        if build_preset then
-          local preset =
-            presets:get_configure_preset(build_preset.configurePreset, { include_hidden = true })
-          if preset then
-            config.configure_preset = preset.name
-          end
+    if not preset then
+      return api.select_configure_preset(function(result)
+        if not M.continue_in_project(current_context(), project, callback, result) then
+          return
         end
-      end
-
-      if (not config.configure_preset) or (find_preset == false) then
-        -- this will also set value for build type from preset.
-        -- default to be "Debug"
-        return api.select_configure_preset(function(result)
-          if not M.continue_in_project(current_context(), project, callback, result) then
-            return
-          end
-          if not result:is_ok() then
-            callback(result)
-            return
-          end
-          api.generate(opt, callback)
-        end)
-      end
-      return
+        if not result:is_ok() then
+          return callback(result)
+        end
+        M.generate(context, api, current_context, opt, callback)
+      end)
     end
-
-    if config.configure_preset and find_preset then
-      -- if exsist preset file and set configure preset, then
-      -- set build directory to the `binaryDir` option of `configurePresets`
-      local preset = presets:get_configure_preset(config.configure_preset)
-      if not preset then
-        config.configure_preset = nil
-        if config.build_preset then
-          local build_preset = presets:get_build_preset(config.build_preset)
-          if not build_preset then
-            config.build_preset = nil
-          end
-        end
-        return
-      end
-
-      config:update_build_type()
-
-      local build_directory = preset.binaryDirExpanded
-      if build_directory and build_directory ~= "" then
-        config:update_build_dir(build_directory)
-      end
-      config:generate_build_directory()
-
-      local args = {
-        "--preset",
-        config.configure_preset,
-      }
-      vim.list_extend(args, config:generate_options())
-      vim.list_extend(args, fargs)
-
-      local env = environment.get_build_environment(config)
-      local cmd = const.cmake_command
-      local configured_project = context:snapshot(true)
-      return utils.execute(
-        cmd,
-        config.env_script,
-        env,
-        args,
-        config.cwd,
-        config.executor,
-        ---@param result cmake.Result
-        function(result)
-          if result:is_ok() and current_context():is_current(configured_project) then
-            config:update_targets()
-            api.configure_compile_commands()
-            api.create_regenerate_on_save_autocmd()
-          end
-          callback(result)
-        end
-      )
+    if preset.hidden then
+      config.configure_preset = nil
+      return callback(Result:new_error(Types.NOT_SELECT_PRESET, "Cannot configure a hidden preset"))
     end
+    config.configure_preset = preset.name
+    config:update_build_type()
+    config:use_preset_directory(preset)
+    return configure({ "--preset", preset.name }, environment.get_build_environment(config))
   end
 
   -- if exists cmake-kits.json, kit is used to set
@@ -374,7 +332,7 @@ function M.generate(context, api, current_context, opt, callback)
         callback(result)
         return
       end
-      api.generate(opt, callback)
+      M.generate(context, api, current_context, opt, callback)
     end)
   end
 
@@ -386,9 +344,6 @@ function M.generate(context, api, current_context, opt, callback)
     local defaults, _ = variants.get(const.cmake_variants_message, config.cwd)
     config.build_type = table.concat(defaults.val, " + ")
     config.variant = defaults.kv
-    --[[ return api.select_build_type(function() ]]
-    --[[   api.generate(opt, callback) ]]
-    --[[ end) ]]
   end
 
   -- cmake kits, if cmake-kits.json doesn't exist, kit_option will
@@ -396,44 +351,36 @@ function M.generate(context, api, current_context, opt, callback)
   local kit_option = kits.build_env_and_args(config.kit, false, config.cwd, const.cmake_kits_path)
 
   config.env_script = kit_option.env_script
-  -- vim.print(config.env_script)
 
   -- macro expansion for build directory
   local build_dir = config:prepare_build_directory(kits_config)
   config:update_build_dir(build_dir, config:no_expand_build_directory_path())
-  config:generate_build_directory()
-
-  local args = {
-    "-B",
-    config:build_directory_path(),
-    "-S",
-    ".",
-  }
+  local args = { "-B", config:build_directory_path(), "-S", "." }
   vim.list_extend(args, variants.build_arglist(config.build_type, config.cwd))
   vim.list_extend(args, kit_option.args)
-  vim.list_extend(args, config:generate_options())
-  vim.list_extend(args, fargs)
+  local env = vim.tbl_extend("keep", environment.get_build_environment(config), kit_option.env)
+  return configure(args, env)
+end
 
-  local env = environment.get_build_environment(config)
-  local cmd = const.cmake_command
-  env = vim.tbl_extend("keep", env, kit_option.env)
-  local configured_project = context:snapshot(true)
-  return utils.execute(
-    cmd,
-    config.env_script,
-    env,
-    args,
-    config.cwd,
-    config.executor,
-    function(result)
-      if result:is_ok() and current_context():is_current(configured_project) then
-        config:update_targets()
-        api.configure_compile_commands()
-        api.create_regenerate_on_save_autocmd()
+-- Keep all native options behind one separator, including options from setup.
+local function add_build_options(args, defaults, extra)
+  local native = {}
+  local separated = false
+  for _, options in ipairs({ defaults, extra }) do
+    local output = args
+    for _, arg in ipairs(options) do
+      if arg == "--" and output == args then
+        output = native
+        separated = true
+      else
+        table.insert(output, arg)
       end
-      callback(result)
     end
-  )
+  end
+  if separated then
+    table.insert(args, "--")
+    vim.list_extend(args, native)
+  end
 end
 
 function M.build(context, api, current_context, opt, callback)
@@ -453,12 +400,18 @@ function M.build(context, api, current_context, opt, callback)
   local clean = opt.bang or false
   local fargs = opt.fargs or {}
   if clean then
-    return api.clean(function(result)
+    return M.clean(context, function(result)
       if not M.continue_in_project(current_context(), project, callback, result) then
         return
       end
       if result:is_ok() then
-        api.build({ fargs = fargs }, callback)
+        M.build(
+          context,
+          api,
+          current_context,
+          vim.tbl_extend("force", opt, { bang = false }),
+          callback
+        )
       else
         callback(result)
       end
@@ -476,7 +429,7 @@ function M.build(context, api, current_context, opt, callback)
         if
           config:has_build_directory() and config:get_codemodel_targets().code == Types.SUCCESS
         then
-          api.build(opt, callback)
+          M.build(context, api, current_context, opt, callback)
         else
           callback(Result:new_error(Types.NOT_CONFIGURED, "No CMake codemodel after configure"))
         end
@@ -490,7 +443,8 @@ function M.build(context, api, current_context, opt, callback)
   local use_build_preset = false
   if presets_exists then
     local presets = Presets:parse(config.cwd)
-    if not config.build_preset then
+    if not config.build_preset and #presets.buildPresets > 1 then
+      local previous = config.configure_preset
       return api.select_build_preset(function(result)
         if not M.continue_in_project(current_context(), project, callback, result) then
           return
@@ -498,6 +452,9 @@ function M.build(context, api, current_context, opt, callback)
         if not result:is_ok() then
           callback(result)
           return
+        end
+        if config.configure_preset == previous then
+          return M.build(context, api, current_context, opt, callback)
         end
         api.generate({ bang = false, fargs = {} }, function(generate_result)
           if not M.continue_in_project(current_context(), project, callback, generate_result) then
@@ -507,7 +464,7 @@ function M.build(context, api, current_context, opt, callback)
             callback(generate_result)
             return
           end
-          api.build(opt, callback)
+          M.build(context, api, current_context, opt, callback)
         end)
       end)
     end
@@ -528,7 +485,7 @@ function M.build(context, api, current_context, opt, callback)
         return
       end
       if result:is_ok() then
-        api.build(opt, callback)
+        M.build(context, api, current_context, opt, callback)
       else
         callback(result)
       end
@@ -546,19 +503,18 @@ function M.build(context, api, current_context, opt, callback)
     }
   end
 
-  if opt.target ~= nil then
-    vim.list_extend(args, { "--target", opt.target })
-    vim.list_extend(args, fargs)
-  elseif config.build_target ~= nil then
-    vim.list_extend(args, { "--target", unpack(config.build_target) })
-    vim.list_extend(args, fargs)
+  local targets = opt.target or config.build_target
+  if type(targets) == "string" then
+    targets = { targets }
   end
-
-  if config.build_type ~= nil then
+  if targets and #targets > 0 then
+    table.insert(args, "--target")
+    vim.list_extend(args, targets)
+  end
+  if config.build_type then
     vim.list_extend(args, { "--config", config.build_type })
   end
-
-  vim.list_extend(args, config:build_options())
+  add_build_options(args, config:build_options(), fargs)
 
   local env = environment.get_build_environment(config)
   local cmd = const.cmake_command
@@ -566,412 +522,211 @@ function M.build(context, api, current_context, opt, callback)
   return utils.execute(cmd, config.env_script, env, args, config.cwd, config.executor, callback)
 end
 
-function M.run(context, api, current_context, opt, callback)
+local function init_commands()
+  local commands = {}
+  for _, source in ipairs({ vim.env.HOME .. "/.lldbinit", vim.fn.getcwd() .. "/.lldbinit" }) do
+    if vim.fn.filereadable(source) == 1 then
+      table.insert(commands, "command source " .. source)
+    end
+  end
+  return commands
+end
+
+---@param context cmake.ProjectContext
+---@param api cmake.Api
+---@param current_context fun(): cmake.ProjectContext
+---@param opt cmake.RunOpts
+---@param callback fun(result: cmake.Result)
+---@param dap? {run: fun(config: cmake.DapConfig)}
+local function launch(context, api, current_context, opt, callback, dap)
   local config = context.config
-  callback = ensure_callback(callback)
   if M.check_active_job(config, callback) then
     return
   end
   local project = context:snapshot()
-  opt = opt or {}
-  opt.fargs = opt.fargs or {}
+  local function proceed(result)
+    if not M.continue_in_project(current_context(), project, callback, result) then
+      return false
+    end
+    if not result:is_ok() then
+      callback(result)
+      return false
+    end
+    return true
+  end
 
-  if opt.target then
-    -- explicit target requested. use that instead of the configured one
-    return api.build({ target = opt.target }, function(build_result)
-      if not M.continue_in_project(current_context(), project, callback, build_result) then
+  local function build(target)
+    return api.build({ target = target, fargs = opt.fargs }, function(built)
+      if not proceed(built) then
         return
       end
-      if not build_result:is_ok() then
-        callback(build_result)
-        return
+      local model, err = config:get_code_model_info()
+      if err then
+        return callback(err)
       end
-      local model = config:get_code_model_info()[opt.target]
-      local result = config:get_launch_target_from_info(model)
+      local result = config:get_launch_target_from_info(model[target])
       if not result:is_ok() then
         return callback(result)
       end
-      local target_path = result.data
-
-      local launch_path = api.get_launch_path(opt.target)
-      local env = environment.get_run_environment(config, opt.target)
-      local _args = opt.args and opt.args
-        or utils.get_nested(config, "target_settings", opt.target, "args")
+      local cwd = api.get_launch_path(target)
+      local args = opt.target and opt.args
+        or utils.get_nested(config, "target_settings", target, "args")
         or {}
-      local cmd = target_path
-      cmd, _args = utils.apply_wrap_call(opt.wrap_call, cmd, _args)
-      utils.run(cmd, config.env_script, env, _args, launch_path, config.runner, callback)
+      local env = environment.get_run_environment(config, target)
+      if not dap then
+        local cmd, argv = utils.apply_wrap_call(opt.wrap_call, result.data, args)
+        return utils.run(cmd, config.env_script, env, argv, cwd, config.runner, callback)
+      end
+      for key, value in pairs(env) do
+        env[key] = tostring(value)
+      end
+      local options = vim.tbl_extend("force", {
+        name = target,
+        program = result.data,
+        cwd = cwd,
+        args = args,
+        env = next(env) and env or nil,
+        initCommands = init_commands,
+      }, context.settings.cmake_dap_configuration)
+      api.close_executor()
+      local ok, message = pcall(dap.run, options)
+      if not ok then
+        return callback(Result:new_error(Types.CMAKE_RUN_FAILED, tostring(message)))
+      end
+      callback(Result:new(Types.SUCCESS))
     end)
-  else
+  end
+
+  local function select_target(configured)
+    if opt.target then
+      return build(opt.target)
+    end
     local result = config:get_launch_target()
-    local result_code = result.code
-    if result_code == Types.NOT_CONFIGURED or result_code == Types.CANNOT_FIND_CODEMODEL_FILE then
-      -- Configure it
-      return api.generate(
-        { bang = false, fargs = utils.deepcopy(opt.fargs) },
-        function(generate_result)
-          if not M.continue_in_project(current_context(), project, callback, generate_result) then
-            return
-          end
-          if generate_result:is_ok() then
-            api.run(opt, callback)
-          else
-            callback(generate_result)
-          end
+    local code = result.code
+    if code == Types.NOT_CONFIGURED or code == Types.CANNOT_FIND_CODEMODEL_FILE then
+      if configured then
+        return callback(
+          Result:new_error(Types.NOT_CONFIGURED, "No CMake codemodel after configure")
+        )
+      end
+      return api.generate({ fargs = opt.fargs or {} }, function(generated)
+        if proceed(generated) then
+          select_target(true)
         end
-      )
-    elseif
-      result_code == Types.NOT_SELECT_LAUNCH_TARGET
-      or result_code == Types.NOT_A_LAUNCH_TARGET
-      or result_code == Types.NOT_EXECUTABLE
+      end)
+    end
+    if
+      code == Types.NOT_SELECT_LAUNCH_TARGET
+      or code == Types.NOT_A_LAUNCH_TARGET
+      or code == Types.NOT_EXECUTABLE
     then
-      -- Re Select a target that could launch
-      return api.select_launch_target(false, function(launch_result)
-        if not M.continue_in_project(current_context(), project, callback, launch_result) then
-          return
-        end
-        if launch_result:is_ok() then
-          api.run(opt, callback)
-        else
-          callback(launch_result)
+      return api.select_launch_target(false, function(selected)
+        if proceed(selected) then
+          build(config.launch_target)
         end
       end),
         true
-    else -- if result_code == Types.SELECTED_LAUNCH_TARGET_NOT_BUILT
-      -- Build select launch target every time
-      return api.build(
-        { target = config.launch_target, fargs = utils.deepcopy(opt.fargs) },
-        function(build_result)
-          if not M.continue_in_project(current_context(), project, callback, build_result) then
-            return
-          end
-          if not build_result:is_ok() then
-            callback(build_result)
-            return
-          end
-          result = config:get_launch_target()
-          if not result:is_ok() then
-            return callback(result)
-          end
-          local target_path = result.data
-
-          local launch_path = api.get_launch_path(api.get_launch_target())
-
-          local env = environment.get_run_environment(config, config.launch_target)
-          local cmd, args = utils.apply_wrap_call(opt.wrap_call, target_path, api:get_launch_args())
-          utils.run(cmd, config.env_script, env, args, launch_path, config.runner, callback)
-        end
-      )
     end
+    if not result:is_ok() and code ~= Types.SELECTED_LAUNCH_TARGET_NOT_BUILT then
+      return callback(result)
+    end
+    return build(config.launch_target)
   end
+
+  if dap and not config:validate_for_debugging():is_ok() then
+    log.info("Reselect build type to ensure it contains debug information!")
+    return api.select_build_type(function(selected)
+      if not proceed(selected) then
+        return
+      end
+      local checked = config:validate_for_debugging()
+      if not checked:is_ok() then
+        return callback(checked)
+      end
+      select_target(false)
+    end)
+  end
+  return select_target(false)
 end
 
-function M.quick_build(context, api, current_context, opt, callback)
-  local config = context.config
-  callback = ensure_callback(callback)
-  local project = context:snapshot()
-  -- if no target was supplied, query via ui select
-  if opt.fargs[1] == nil then
-    if M.check_active_job(config, callback) then
-      return
-    end
-
-    if not (config:has_build_directory()) then
-      -- configure it
-      return api.generate({ bang = false, fargs = {} }, function(result)
-        if not M.continue_in_project(current_context(), project, callback, result) then
-          return
-        end
-        if result:is_ok() then
-          api.quick_build(opt, callback)
-        else
-          callback(result)
-        end
-      end)
-    end
-
-    local targets_res = config:build_targets()
-    if not targets_res:is_ok() then
-      return callback(targets_res)
-    end
-    local targets, display_targets = targets_res.data.targets, targets_res.data.display_targets
-
-    vim.ui.select(
-      display_targets,
-      { prompt = "Select target to build" },
-      vim.schedule_wrap(function(_, idx)
-        if not M.continue_in_project(current_context(), project, callback) then
-          return
-        end
-        if idx then
-          api.build({ target = targets[idx] }, callback)
-        else
-          callback(Result:new_error(Types.NOT_SELECT_BUILD_TARGET, "No target selected: cancelled"))
-        end
-      end)
-    )
-  else
-    api.build({ target = opt.fargs[1] }, callback)
-  end
-end
-
-function M.quick_run(context, api, current_context, opt, callback)
-  local config = context.config
-  callback = ensure_callback(callback)
-  local project = context:snapshot()
-  -- if no target was supplied, query via ui select
-  if opt.fargs[1] == nil then
-    if M.check_active_job(config, callback) then
-      return
-    end
-
-    if not (config:has_build_directory()) then
-      -- configure it
-      return api.generate({ bang = false, fargs = {} }, function(result)
-        if not M.continue_in_project(current_context(), project, callback, result) then
-          return
-        end
-        if result:is_ok() then
-          api.quick_run(opt, callback)
-        else
-          callback(result)
-        end
-      end)
-    end
-
-    local targets_res = config:launch_targets()
-    if not targets_res:is_ok() then
-      return callback(targets_res)
-    end
-    local targets, display_targets = targets_res.data.targets, targets_res.data.display_targets
-
-    vim.ui.select(
-      display_targets,
-      { prompt = "Select target to run" },
-      vim.schedule_wrap(function(_, idx)
-        if not M.continue_in_project(current_context(), project, callback) then
-          return
-        end
-        if not idx then
-          callback(
-            Result:new_error(Types.NOT_SELECT_LAUNCH_TARGET, "No target selected: cancelled")
-          )
-          return
-        end
-        api.run({ target = targets[idx] }, callback)
-      end)
-    )
-  else
-    local target = table.remove(opt.fargs, 1)
-    api.run({ target = target, args = opt.fargs }, callback)
-  end
+function M.run(context, api, current_context, opt, callback)
+  return launch(context, api, current_context, opt or {}, ensure_callback(callback))
 end
 
 function M.debug(context, api, current_context, opt, callback)
-  local config = context.config
-  local const = context.settings
   callback = ensure_callback(callback)
-  local project = context:snapshot()
-  -- nvim-dap may be loaded after cmake-tools, so require it lazily
-  local has_nvim_dap, dap = pcall(require, "dap")
-  if not has_nvim_dap then
+  local ok, dap = pcall(require, "dap")
+  if not ok then
     local message = "nvim-dap is required for debugging, but it could not be loaded"
     log.error(message)
     return callback(Result:new_error(Types.CMAKE_RUN_FAILED, message))
   end
+  return launch(context, api, current_context, opt or {}, callback, dap)
+end
 
+---@param action "build"|"run"|"debug"
+local function quick(context, api, current_context, opt, callback, action)
+  callback = ensure_callback(callback)
+  local config = context.config
+  local project = context:snapshot()
+  local fargs = opt and opt.fargs or {}
+  local function dispatch(target, args)
+    if action == "build" then
+      return api.build({ target = target, fargs = args }, callback)
+    end
+    return api[action]({ target = target, args = args }, callback)
+  end
+  if fargs[1] then
+    return dispatch(fargs[1], vim.list_slice(fargs, 2))
+  end
   if M.check_active_job(config, callback) then
     return
   end
-
-  local env =
-    environment.get_run_environment_table(config, opt.target and opt.target or config.launch_target)
-
-  -- nvim.dap expects all env vars as string
-  for index, value in pairs(env) do
-    env[index] = tostring(value)
-  end
-
-  if next(env) == nil then -- dap complains on empty list (env = {})
-    env = nil
-  end
-
-  local can_debug_result = config:validate_for_debugging()
-  if can_debug_result.code == Types.CANNOT_DEBUG_LAUNCH_TARGET then
-    -- Select build type to debug
-    log.info("Reselect build type to ensure it contains debug information!")
-    return api.select_build_type(function(result)
-      if not M.continue_in_project(current_context(), project, callback, result) then
-        return
-      end
-      if result:is_ok() then
-        api.debug(opt, callback)
-      else
-        callback(result)
-      end
-    end)
-  end
-
-  local initCmds = function()
-    local commands = {}
-    local sources = { vim.env.HOME .. "/.lldbinit", vim.fn.getcwd() .. "/.lldbinit" }
-    for idx, source in ipairs(sources) do
-      local file = io.open(source, "r")
-      if file then
-        local command = "command source " .. source
-        table.insert(commands, command)
-        file:close()
-      end
+  local function pick()
+    local building = action == "build"
+    local result = building and config:build_targets() or config:launch_targets()
+    if not result:is_ok() then
+      return callback(result)
     end
-    return commands
-  end
-
-  if opt.target then
-    -- explicit target requested. use that instead of the configured one
-    return api.build({ target = opt.target }, function(build_result)
-      if not M.continue_in_project(current_context(), project, callback, build_result) then
-        return
-      end
-      if not build_result:is_ok() then
-        return callback(build_result)
-      end
-      local model = config:get_code_model_info()[opt.target]
-      local result = config:get_launch_target_from_info(model)
-      if not result:is_ok() then
-        return callback(result)
-      end
-      local dap_config = {
-        name = opt.target,
-        program = result.data,
-        cwd = api.get_launch_path(opt.target),
-        args = opt.args and opt.args
-          or utils.get_nested(config, "target_settings", opt.target, "args")
-          or {},
-        env = env,
-        initCommands = initCmds,
-      }
-      -- close cmake console
-      api.close_executor()
-      dap.run(vim.tbl_extend("force", dap_config, const.cmake_dap_configuration))
-    end)
-  else
-    local result = config:get_launch_target()
-    local result_code = result.code
-
-    if result_code == Types.NOT_CONFIGURED or result_code == Types.CANNOT_FIND_CODEMODEL_FILE then
-      -- Configure it
-      return api.generate({ bang = false, fargs = utils.deepcopy(opt.fargs) }, function(result)
-        if not M.continue_in_project(current_context(), project, callback, result) then
-          return
-        end
-        if result:is_ok() then
-          api.debug(opt, callback)
-        else
-          callback(result)
-        end
-      end)
-    elseif
-      result_code == Types.NOT_SELECT_LAUNCH_TARGET
-      or result_code == Types.NOT_A_LAUNCH_TARGET
-      or result_code == Types.NOT_EXECUTABLE
-    then
-      -- Re Select a target that could launch
-      return api.select_launch_target(false, function(result)
-        if not M.continue_in_project(current_context(), project, callback, result) then
-          return
-        end
-        if result:is_ok() then
-          api.debug(opt, callback)
-        else
-          callback(result)
-        end
-      end),
-        true
-    else -- if result_code == Types.SELECTED_LAUNCH_TARGET_NOT_BUILT then
-      -- Build select launch target every time
-      return api.build(
-        { target = config.launch_target, fargs = utils.deepcopy(opt.fargs) },
-        function(build_result)
-          if not M.continue_in_project(current_context(), project, callback, build_result) then
-            return
-          end
-          if not build_result:is_ok() then
-            return callback(build_result)
-          end
-          result = config:get_launch_target()
-          if not result:is_ok() then
-            return callback(result)
-          end
-          local target_path = result.data
-          local dap_config = {
-            name = config.launch_target,
-            program = target_path,
-            cwd = api.get_launch_path(api.get_launch_target()),
-            args = api:get_launch_args(),
-            env = env,
-            initCommands = initCmds,
-          }
-          -- close cmake console
-          api.close_executor()
-          dap.run(vim.tbl_extend("force", dap_config, const.cmake_dap_configuration))
-        end
-      )
-    end
-  end
-end
-
-function M.quick_debug(context, api, current_context, opt, callback)
-  local config = context.config
-  callback = ensure_callback(callback)
-  local project = context:snapshot()
-  opt = opt or {}
-  opt.fargs = opt.fargs or {}
-  -- if no target was supplied, query via ui select
-  if opt.fargs[1] == nil then
-    if M.check_active_job(config, callback) then
-      return
-    end
-
-    if not (config:has_build_directory()) then
-      -- configure it
-      return api.generate({ bang = false, fargs = {} }, function(result)
-        if not M.continue_in_project(current_context(), project, callback, result) then
-          return
-        end
-        if result:is_ok() then
-          api.quick_debug(opt, callback)
-        else
-          callback(result)
-        end
-      end)
-    end
-
-    local targets_res = config:launch_targets()
-    if not targets_res:is_ok() then
-      return callback(targets_res)
-    end
-    local targets, display_targets = targets_res.data.targets, targets_res.data.display_targets
-
     vim.ui.select(
-      display_targets,
-      { prompt = "Select target to debug" },
+      result.data.display_targets,
+      { prompt = "Select target to " .. action },
       vim.schedule_wrap(function(_, idx)
         if not M.continue_in_project(current_context(), project, callback) then
           return
         end
         if not idx then
-          callback(
-            Result:new_error(Types.NOT_SELECT_LAUNCH_TARGET, "No target selected: cancelled")
-          )
-          return
+          local code = building and Types.NOT_SELECT_BUILD_TARGET or Types.NOT_SELECT_LAUNCH_TARGET
+          return callback(Result:new_error(code, "No target selected: cancelled"))
         end
-        api.debug({ target = targets[idx] }, callback)
+        dispatch(result.data.targets[idx])
       end)
     )
-  else
-    local target = table.remove(opt.fargs, 1)
-    api.debug({ target = target, args = opt.fargs }, callback)
   end
+  if config:has_build_directory() then
+    return pick()
+  end
+  return api.generate({ fargs = {} }, function(result)
+    if not M.continue_in_project(current_context(), project, callback, result) then
+      return
+    end
+    if not result:is_ok() then
+      return callback(result)
+    end
+    pick()
+  end)
+end
+
+function M.quick_build(context, api, current_context, opt, callback)
+  return quick(context, api, current_context, opt, callback, "build")
+end
+
+function M.quick_run(context, api, current_context, opt, callback)
+  return quick(context, api, current_context, opt, callback, "run")
+end
+
+function M.quick_debug(context, api, current_context, opt, callback)
+  return quick(context, api, current_context, opt, callback, "debug")
 end
 
 return M

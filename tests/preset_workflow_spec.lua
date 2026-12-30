@@ -167,4 +167,62 @@ describe("real preset workflow", function()
     assert.equals("build-two", cmake.get_build_preset())
     assert.equals("two", cmake.get_configure_preset())
   end)
+
+  it("queries the in-source model and runs once when binaryDir is omitted", function()
+    vim.fn.writefile({
+      vim.json.encode({
+        version = 3,
+        configurePresets = { { name = "here", generator = "Ninja" } },
+      }),
+    }, "CMakePresets.json")
+    vim.fn.writefile({
+      'file(APPEND passes "pass\\n")',
+      "file(STRINGS passes runs)",
+      "list(LENGTH runs n)",
+      "if(n GREATER 1)",
+      'message(FATAL_ERROR "repeated configure")',
+      "endif()",
+    }, "CMakeLists.txt", "a")
+    local cfg = cmake.get_config()
+    cfg.configure_preset = "here"
+    cfg.launch_target = "app"
+    cfg.build_preset = "None"
+    await_result(function(done)
+      cmake.run({}, done)
+    end)
+    assert.same({ "pass" }, vim.fn.readfile("passes"))
+    assert.equals(vim.fs.normalize(dir), vim.fs.normalize(cfg:build_directory_path()))
+  end)
+
+  it("forwards target flags to presets with no default targets", function()
+    vim.fn.writefile({
+      vim.json.encode({
+        version = 3,
+        configurePresets = { { name = "dev", generator = "Ninja", binaryDir = "out" } },
+        buildPresets = { { name = "b", configurePreset = "dev" } },
+      }),
+    }, "CMakePresets.json")
+    local cfg = cmake.get_config()
+    cfg.configure_preset = "dev"
+    cfg.build_preset = "b"
+    local result
+    cmake.build({ fargs = { "--target", "does-not-exist", "--", "-v" } }, function(r)
+      result = r
+    end)
+    assert.is_true(vim.wait(30000, function()
+      return result ~= nil
+    end))
+    assert.is_false(result:is_ok())
+    assert.is_truthy(result.message:find("--config Debug --target does-not-exist -- -v", 1, true))
+  end)
+
+  it("reports an unavailable hidden configure preset", function()
+    cmake.get_config().configure_preset = "base"
+    local results = {}
+    cmake.generate({}, function(r)
+      table.insert(results, r)
+    end)
+    assert.equals(1, #results)
+    assert.equals(require("cmake-tools.types").NOT_SELECT_PRESET, results[1].code)
+  end)
 end)

@@ -163,10 +163,15 @@ describe("real CMake project workflow", function()
         dap_config = value
       end,
     }
-    cmake.debug({ target = "app", args = { "debug argument" } })
+    local debug_results = {}
+    cmake.debug({ target = "app", args = { "debug argument" } }, function(result)
+      table.insert(debug_results, result)
+    end)
     assert.is_true(vim.wait(30000, function()
       return dap_config ~= nil
     end, 20))
+    assert.equals(1, #debug_results)
+    assert.is_true(debug_results[1]:is_ok())
     assert.equals(artifact.data, dap_config.program)
     assert.same({ "debug argument" }, dap_config.args)
 
