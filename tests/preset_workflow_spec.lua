@@ -369,4 +369,228 @@ describe("real preset workflow", function()
     end)
     assert.same({ "Release" }, vim.fn.readfile(release_marker))
   end)
+
+  it(
+    "clears preset-injected build targets when switching to a targetless preset or None",
+    function()
+      vim.fn.writefile({
+        "cmake_minimum_required(VERSION 3.15)",
+        "project(target_switch_fixture LANGUAGES C)",
+        "add_executable(app main.c)",
+        'add_custom_target(flash COMMAND ${CMAKE_COMMAND} -E touch "${CMAKE_BINARY_DIR}/flashed.txt")',
+      }, dir .. "/CMakeLists.txt")
+      vim.fn.writefile({
+        vim.json.encode({
+          version = 4,
+          configurePresets = {
+            { name = "dev", generator = "Ninja", binaryDir = "${sourceDir}/out/dev" },
+          },
+          buildPresets = {
+            { name = "flash-preset", configurePreset = "dev", targets = { "flash" } },
+            { name = "build-default", configurePreset = "dev" },
+          },
+        }),
+      }, dir .. "/CMakePresets.json")
+
+      local choice = "flash-preset"
+      vim.ui.select = function(items, _, choose)
+        for index, item in ipairs(items) do
+          if item == choice then
+            return choose(item, index)
+          end
+        end
+        error("missing choice: " .. choice)
+      end
+
+      await_result(cmake.select_build_preset)
+      assert.same({ "flash" }, cmake.get_build_target())
+
+      -- Switching to a targetless build preset must clear the previous preset's target.
+      choice = "build-default"
+      await_result(cmake.select_build_preset)
+      assert.is_nil(cmake.get_build_target())
+
+      await_result(function(done)
+        cmake.build({}, done)
+      end)
+      local build_dir = cmake.get_config():build_directory_path()
+      assert.equals(0, vim.fn.filereadable(build_dir .. "/flashed.txt"))
+      local cfg = cmake.get_config()
+      cfg.launch_target = "app"
+      assert.is_true(cfg:get_launch_target():is_ok())
+
+      -- Switching from a targeted preset to "None" must also clear the preset-injected target.
+      choice = "flash-preset"
+      await_result(cmake.select_build_preset)
+      assert.same({ "flash" }, cmake.get_build_target())
+
+      choice = "None"
+      await_result(cmake.select_build_preset)
+      assert.is_nil(cmake.get_build_target())
+      await_result(function(done)
+        cmake.build({}, done)
+      end)
+      assert.equals(0, vim.fn.filereadable(build_dir .. "/flashed.txt"))
+    end
+  )
+
+  it(
+    "preserves manually selected build targets across builds and targetless preset switches",
+    function()
+      vim.fn.writefile({
+        "cmake_minimum_required(VERSION 3.15)",
+        "project(manual_target_fixture LANGUAGES C)",
+        "add_executable(app main.c)",
+        'add_custom_target(flash COMMAND ${CMAKE_COMMAND} -E touch "${CMAKE_BINARY_DIR}/flashed.txt")',
+        'add_custom_target(secondary COMMAND ${CMAKE_COMMAND} -E touch "${CMAKE_BINARY_DIR}/secondary.txt")',
+      }, dir .. "/CMakeLists.txt")
+      vim.fn.writefile({
+        vim.json.encode({
+          version = 4,
+          configurePresets = {
+            { name = "dev", generator = "Ninja", binaryDir = "${sourceDir}/out/dev" },
+          },
+          buildPresets = {
+            { name = "flash-preset", configurePreset = "dev", targets = { "flash" } },
+            { name = "build-default", configurePreset = "dev" },
+            { name = "app-preset", configurePreset = "dev", targets = { "app" } },
+          },
+        }),
+      }, dir .. "/CMakePresets.json")
+
+      local choice = "flash-preset"
+      vim.ui.select = function(items, _, choose)
+        for index, item in ipairs(items) do
+          if item == choice or item:find("^" .. vim.pesc(choice) .. " ") then
+            return choose(item, index)
+          end
+        end
+        error("missing choice: " .. choice)
+      end
+
+      await_result(cmake.select_build_preset)
+      assert.same({ "flash" }, cmake.get_build_target())
+      await_result(function(done)
+        cmake.generate({ fargs = {} }, done)
+      end)
+
+      -- Manually select "secondary" while flash-preset is active.
+      choice = "secondary"
+      await_result(function(done)
+        cmake.select_build_target(false, done)
+      end)
+      assert.same({ "secondary" }, cmake.get_build_target())
+
+      -- Building under flash-preset must respect the manual target and not trigger flash.
+      await_result(function(done)
+        cmake.build({}, done)
+      end)
+      local build_dir = cmake.get_config():build_directory_path()
+      assert.same({ "secondary" }, cmake.get_build_target())
+      assert.equals(1, vim.fn.filereadable(build_dir .. "/secondary.txt"))
+      assert.equals(0, vim.fn.filereadable(build_dir .. "/flashed.txt"))
+
+      -- Switching to a targetless preset or None preserves the manually chosen target.
+      choice = "build-default"
+      await_result(cmake.select_build_preset)
+      assert.same({ "secondary" }, cmake.get_build_target())
+
+      choice = "None"
+      await_result(cmake.select_build_preset)
+      assert.same({ "secondary" }, cmake.get_build_target())
+
+      -- Switching to another preset that explicitly defines targets replaces the target.
+      choice = "app-preset"
+      await_result(cmake.select_build_preset)
+      assert.same({ "app" }, cmake.get_build_target())
+    end
+  )
+
+  it("applies preset targets on build when build_target is unset", function()
+    vim.fn.writefile({
+      "cmake_minimum_required(VERSION 3.15)",
+      "project(unset_target_fixture LANGUAGES C)",
+      "add_executable(app main.c)",
+      'add_custom_target(flash COMMAND ${CMAKE_COMMAND} -E touch "${CMAKE_BINARY_DIR}/flashed.txt")',
+    }, dir .. "/CMakeLists.txt")
+    vim.fn.writefile({
+      vim.json.encode({
+        version = 4,
+        configurePresets = {
+          { name = "dev", generator = "Ninja", binaryDir = "${sourceDir}/out/dev" },
+        },
+        buildPresets = {
+          { name = "flash-preset", configurePreset = "dev", targets = { "flash" } },
+        },
+      }),
+    }, dir .. "/CMakePresets.json")
+
+    local cfg = cmake.get_config()
+    cfg.configure_preset = "dev"
+    cfg.build_preset = "flash-preset"
+    cfg.build_target = nil
+
+    await_result(function(done)
+      cmake.build({}, done)
+    end)
+    assert.same({ "flash" }, cmake.get_build_target())
+    assert.equals(1, vim.fn.filereadable(cfg:build_directory_path() .. "/flashed.txt"))
+  end)
+
+  it("builds using targets, configuration and configurePreset inherited by BuildPreset", function()
+    vim.fn.writefile({
+      "cmake_minimum_required(VERSION 3.15)",
+      "project(inherited_build_preset_fixture LANGUAGES C)",
+      "add_executable(app main.c)",
+      'add_custom_target(marker COMMAND ${CMAKE_COMMAND} -E touch "${CMAKE_BINARY_DIR}/marker_${CMAKE_BUILD_TYPE}.txt")',
+    }, dir .. "/CMakeLists.txt")
+    vim.fn.writefile({
+      vim.json.encode({
+        version = 4,
+        configurePresets = {
+          {
+            name = "multi",
+            generator = "Ninja Multi-Config",
+            binaryDir = "${sourceDir}/out/multi",
+          },
+        },
+        buildPresets = {
+          {
+            name = "hidden-base",
+            hidden = true,
+            configurePreset = "multi",
+            configuration = "Release",
+            targets = { "app" },
+          },
+          {
+            name = "inherited-release",
+            inherits = "hidden-base",
+          },
+        },
+      }),
+    }, dir .. "/CMakePresets.json")
+
+    vim.ui.select = function(items, _, choose)
+      for index, item in ipairs(items) do
+        if item == "inherited-release" then
+          return choose(item, index)
+        end
+      end
+      error("missing preset: inherited-release")
+    end
+
+    await_result(cmake.select_build_preset)
+    assert.equals("multi", cmake.get_configure_preset())
+    assert.equals("Release", cmake.get_build_type())
+    assert.same({ "app" }, cmake.get_build_target())
+
+    await_result(function(done)
+      cmake.build({}, done)
+    end)
+    local cfg = cmake.get_config()
+    cfg.launch_target = "app"
+    local launch = cfg:get_launch_target()
+    assert.is_true(launch:is_ok(), launch.message)
+    assert.is_truthy(vim.fs.normalize(launch.data):find("/Release/", 1, true))
+  end)
 end)

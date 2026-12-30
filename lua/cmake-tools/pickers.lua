@@ -270,10 +270,9 @@ function M.select_build_preset(context, api, current_context, callback)
             then
               config.configure_preset = associated_configure_preset_name
             end
-
-            config:update_build_target()
           end
 
+          config:update_build_target()
           config:update_build_type()
         end
 
@@ -322,7 +321,7 @@ local function select_target(context, api, current_context, regenerate, callback
           return callback(Result:new_error(code, "No target selected: cancelled"))
         end
         if building then
-          config.build_target = { targets[idx] }
+          config:set_build_target({ targets[idx] })
           callback(Result:new(Types.SUCCESS, config.build_target))
         else
           config.launch_target = targets[idx]
