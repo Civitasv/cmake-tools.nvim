@@ -201,6 +201,16 @@ vim.api.nvim_create_user_command(
   }
 )
 
+--- CMake scan for kits
+vim.api.nvim_create_user_command(
+  "CMakeScanForKits", -- name
+  call_cmake_noargs("scan_for_kits"), -- command
+  { -- opts
+    nargs = 0,
+    desc = "CMake scan for kits",
+  }
+)
+
 --- CMake select configure preset
 vim.api.nvim_create_user_command(
   "CMakeSelectConfigurePreset", -- name

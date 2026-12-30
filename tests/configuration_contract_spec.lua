@@ -147,6 +147,9 @@ describe("configuration and preset contracts", function()
 
   it("uses global kits only when no local kits exist and retains toolchain flags", function()
     local kits = require("cmake-tools.kits")
+    local missing_global = dir .. "/does-not-exist.json"
+    assert.is_nil(kits.parse(missing_global, dir))
+    assert.same({}, kits.get(missing_global, dir))
     local global = dir .. "/global.json"
     write_json("global.json", { { name = "global", generator = "Ninja" } })
     assert.same({ "global" }, kits.get(global, dir))

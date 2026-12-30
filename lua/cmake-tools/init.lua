@@ -10,6 +10,7 @@ local Workflow = require("cmake-tools.workflow")
 local Editor = require("cmake-tools.editor")
 local Pickers = require("cmake-tools.pickers")
 local SettingsUI = require("cmake-tools.settings_ui")
+local scanner = require("cmake-tools.scanner")
 
 -- Keep the ProjectContext as the single source of truth for the active Config.
 ---@type cmake.ProjectContext
@@ -191,6 +192,11 @@ end
 ---@param callback? fun(result: cmake.Result)
 function cmake.select_kit(callback)
   return Pickers.select_kit(project_context, cmake, current_context, callback)
+end
+
+---@param callback? fun(result: cmake.Result)
+function cmake.scan_for_kits(callback)
+  return scanner.scan_for_kits(const.cmake_kits_path, callback)
 end
 
 ---@param callback? fun(result: cmake.Result)

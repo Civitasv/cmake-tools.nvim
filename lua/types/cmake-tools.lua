@@ -25,6 +25,19 @@
 ---@field cmakeSettings? table<string,string|boolean|number>
 ---@field environmentSetupScript? string
 ---@field environmentVariables? cmake.Environment
+---@field isScanned? boolean
+---@field [string] cmake.Value
+
+---@class cmake.ScanCommandResult
+---@field code integer
+---@field stdout? string
+---@field stderr? string
+
+---@class cmake.ScanOptions
+---@field path? string
+---@field is_windows? boolean
+---@field notify? boolean
+---@field run_command? fun(cmd:string[],on_exit:fun(res:cmake.ScanCommandResult))
 
 ---@class cmake.TargetReference
 ---@field name string
