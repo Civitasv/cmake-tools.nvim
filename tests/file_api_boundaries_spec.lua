@@ -240,4 +240,77 @@ describe("File API boundaries", function()
     assert.equals(Types.CANNOT_FIND_CODEMODEL_FILE, config:get_build_target().code)
     assert.equals(Types.CANNOT_FIND_CODEMODEL_FILE, config:get_launch_target().code)
   end)
+
+  it("matches multi-dimensional variant buildType and refreshes source cache", function()
+    reply("codemodel-v2-fixture.json", {
+      configurations = {
+        { name = "Debug", targets = { { name = "debug", jsonFile = "target-debug.json" } } },
+        { name = "Release", targets = { { name = "release", jsonFile = "target-release.json" } } },
+      },
+    })
+    for _, name in ipairs({ "debug", "release" }) do
+      reply("target-" .. name .. ".json", {
+        name = name,
+        type = "EXECUTABLE",
+        paths = { build = "." },
+        artifacts = { { path = name .. "/app" } },
+      })
+    end
+
+    config.build_type = "Release + Static"
+    config.variant = { buildType = "Release", linkage = "Static" }
+    local targets = config:get_codemodel_targets()
+    assert.is_true(targets:is_ok())
+    assert.equals("release", targets.data[1].name)
+
+    local info, err = config:get_code_model_info()
+    assert.is_nil(err)
+    assert.is_not_nil(info.release)
+    assert.is_nil(info.debug)
+
+    assert.same({ "release" }, config:build_targets_with_sources().data.targets)
+
+    config.variant = { buildType = "Debug", linkage = "Static" }
+    assert.same({ "debug" }, config:build_targets_with_sources().data.targets)
+  end)
+
+  it("matches codemodel configurations case-insensitively and handles empty lists", function()
+    reply("codemodel-v2-fixture.json", {
+      configurations = {
+        { name = "Debug", targets = { { name = "debug", jsonFile = "target-debug.json" } } },
+        { name = "Release", targets = { { name = "release", jsonFile = "target-release.json" } } },
+      },
+    })
+    config.build_type = "release"
+    local result = config:get_codemodel_targets()
+    assert.is_true(result:is_ok())
+    assert.equals("release", result.data[1].name)
+
+    config.build_type = "Release + Static"
+    config.variant = { buildType = "release", linkage = "static" }
+    result = config:get_codemodel_targets()
+    assert.is_true(result:is_ok())
+    assert.equals("release", result.data[1].name)
+
+    config.variant = nil
+    config.build_type = "Unknown"
+    result = config:get_codemodel_targets()
+    assert.is_true(result:is_ok())
+    assert.equals("debug", result.data[1].name)
+
+    reply("codemodel-v2-fixture.json", {
+      configurations = {
+        { name = "release", targets = { { name = "lower", jsonFile = "target-lower.json" } } },
+        { name = "Release", targets = { { name = "exact", jsonFile = "target-exact.json" } } },
+      },
+    })
+    config.build_type = "Release"
+    result = config:get_codemodel_targets()
+    assert.is_true(result:is_ok())
+    assert.equals("exact", result.data[1].name)
+
+    reply("codemodel-v2-fixture.json", { configurations = {} })
+    result = config:get_codemodel_targets()
+    assert.equals(Types.CANNOT_FIND_CODEMODEL_FILE, result.code)
+  end)
 end)

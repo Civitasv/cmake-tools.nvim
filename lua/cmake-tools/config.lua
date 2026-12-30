@@ -210,9 +210,26 @@ function Config:get_cmake_files()
   return FileAPI.get_cmake_files(self.reply_directory)
 end
 
+---@param config Config
+---@return string?
+local function variant_build_type(config)
+  if
+    type(config.variant) == "table"
+    and type(config.variant.buildType) == "string"
+    and config.variant.buildType ~= ""
+  then
+    return config.variant.buildType
+  end
+  return nil
+end
+
 ---@return cmake.Result
 function Config:get_codemodel_targets()
-  return FileAPI.get_codemodel_targets(self.reply_directory, self.build_type)
+  return FileAPI.get_codemodel_targets(
+    self.reply_directory,
+    self.build_type,
+    variant_build_type(self)
+  )
 end
 
 ---@param codemodel_target cmake.TargetReference
@@ -415,6 +432,7 @@ function Config:update_targets()
     cwd = self.cwd,
     reply_directory = self.reply_directory.filename,
     build_type = self.build_type,
+    variant_build_type = variant_build_type(self),
     revision = revision,
   }
 end
@@ -438,6 +456,7 @@ function Config:build_targets_with_sources()
     or context.cwd ~= self.cwd
     or context.reply_directory ~= self.reply_directory.filename
     or context.build_type ~= self.build_type
+    or context.variant_build_type ~= variant_build_type(self)
     or context.revision ~= FileAPI.revision(self.reply_directory)
   then
     self:update_targets()
@@ -464,6 +483,7 @@ function Config:update_build_type()
     return
   end
 
+  self.variant = nil
   self.build_type = configure_preset:get_build_type()
 
   if not self.build_preset then
@@ -473,22 +493,22 @@ function Config:update_build_type()
   if not build_preset then
     return
   end
-  local configuration_types = configure_preset:get_build_configuration_types()
-
+  if build_preset.configurePreset and build_preset.configurePreset ~= self.configure_preset then
+    return
+  end
+  if not configure_preset:is_multi_config() then
+    return
+  end
   local build_type_from_build_preset = build_preset:get_build_type()
-
   if not build_type_from_build_preset then
     return
   end
-  local generator = configure_preset.generator or ""
+
+  local configuration_types = configure_preset:get_build_configuration_types()
+  -- A multi-config generator supplies its own configurations when the cache
+  -- variable is omitted. The selected build preset still determines the type.
   if not configuration_types then
-    if
-      generator == "Ninja Multi-Config"
-      or generator == "Xcode"
-      or generator:match("^Visual Studio")
-    then
-      self.build_type = build_type_from_build_preset
-    end
+    self.build_type = build_type_from_build_preset
     return
   end
   local exists = false

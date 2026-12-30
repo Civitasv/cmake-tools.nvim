@@ -124,23 +124,52 @@ local function target_references(targets)
   return Result:new(Types.SUCCESS, targets, "find it")
 end
 
+---@param configurations table<integer, table<string, cmake.Value>>
+---@param name? string
+---@return table<string, cmake.Value>?
+local function match_configuration(configurations, name)
+  if type(name) ~= "string" or name == "" then
+    return nil
+  end
+  for _, configuration in ipairs(configurations) do
+    if
+      type(configuration) == "table"
+      and configuration.name == name
+      and type(configuration.targets) == "table"
+    then
+      return configuration
+    end
+  end
+  local lower_name = name:lower()
+  for _, configuration in ipairs(configurations) do
+    if
+      type(configuration) == "table"
+      and type(configuration.name) == "string"
+      and configuration.name:lower() == lower_name
+      and type(configuration.targets) == "table"
+    then
+      return configuration
+    end
+  end
+  return nil
+end
+
+---@param reply_directory Path|string
+---@param build_type? string
+---@param fallback_build_type? string
 ---@return cmake.Result
-function M.get_codemodel_targets(reply_directory, build_type)
+function M.get_codemodel_targets(reply_directory, build_type, fallback_build_type)
   local directory = Path:new(reply_directory)
   if not directory:exists() then
     return Result:new(Types.NOT_CONFIGURED, nil, "Configure fail")
   end
   local reply = find_reply(directory, "codemodel", 2)
   local configurations = reply and reply.configurations
-  if type(configurations) == "table" then
-    for _, configuration in ipairs(configurations) do
-      if
-        type(configuration) == "table"
-        and configuration.name == build_type
-        and type(configuration.targets) == "table"
-      then
-        return target_references(configuration.targets)
-      end
+  if type(configurations) == "table" and #configurations > 0 then
+    local matched = match_configuration(configurations, build_type)
+      or match_configuration(configurations, fallback_build_type)
+    if matched then
+      return target_references(matched.targets)
     end
     if type(configurations[1]) == "table" and type(configurations[1].targets) == "table" then
       return target_references(configurations[1].targets)
