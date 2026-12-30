@@ -24,7 +24,8 @@ An Example:
       "Fortran": "/usr/bin/gfortran"
     },
     "linker": "/usr/bin/lld",
-    "toochainFile": "xxx"
+    "toolchainFile": "xxx",
+    "environmentVariables": { "MODE": "two words" }
   },
   {
     "name": "VS 17 2022 amd64",

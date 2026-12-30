@@ -1,0 +1,11 @@
+describe("session corruption recovery", function()
+  it("ignores an unreadable session rather than preventing project initialization", function()
+    local dir = vim.fn.stdpath("data") .. "/cmake_tools_nvim"
+    vim.fn.mkdir(dir, "p")
+    vim.fn.writefile({ "return {" }, dir .. "/fixture.lua")
+    local session = require("cmake-tools.session")
+    local ok, value = pcall(session.load, "/fixture")
+    assert.is_true(ok, "RED: corrupt session must not throw")
+    assert.same({}, value)
+  end)
+end)
