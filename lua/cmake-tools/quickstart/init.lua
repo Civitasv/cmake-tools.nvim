@@ -1,12 +1,37 @@
+local const = require("cmake-tools.const")
 local etlua = require("cmake-tools.quickstart.etlua")
-local templates = vim.fs.dirname(debug.getinfo(1).source:sub(2)) .. "/templates/"
+local templates = vim.fs.joinpath(vim.fs.dirname(debug.getinfo(1).source:sub(2)), "templates")
 local types = { executable = "exec", library = "lib" }
 local languages = { Cpp = "cpp", C = "c" }
+
+---@param template_dir? string
+---@return string?
+local function normalize_template_dir(template_dir)
+  if type(template_dir) ~= "string" or vim.trim(template_dir) == "" then
+    return nil
+  end
+  return vim.fs.normalize(template_dir)
+end
+
+---@param kind string
+---@param language string
+---@param template_name string
+---@return string
+local function resolve_template_path(kind, language, template_name)
+  local filename = template_name .. ".etlua"
+  local user_dir = normalize_template_dir(const.cmake_quickstart_template_dir)
+  if user_dir then
+    local candidate = vim.fs.joinpath(user_dir, kind, language, filename)
+    if vim.fn.filereadable(candidate) == 1 then
+      return candidate
+    end
+  end
+  return vim.fs.joinpath(templates, kind, language, filename)
+end
 
 ---@param dir string
 ---@param options {project_name:string,project_version:string,type:string,language:string}
 local function create_project(dir, options)
-  local base = templates .. options.type .. "/" .. options.language .. "/"
   local name = options.type == "lib" and options.project_name or "main"
   local files = {
     { path = dir .. "/CMakeLists.txt", template = "CMakeLists.txt" },
@@ -16,8 +41,21 @@ local function create_project(dir, options)
     if vim.uv.fs_lstat(file.path) then
       return vim.notify("QuickStart refused to overwrite " .. file.path, vim.log.levels.WARN)
     end
-    local source = table.concat(vim.fn.readfile(base .. file.template .. ".etlua", "b"), "\n")
-    file.content = etlua.compile(source)(options)
+    local template_path = resolve_template_path(options.type, options.language, file.template)
+    local source = table.concat(vim.fn.readfile(template_path, "b"), "\n")
+    local compiled, compile_err = etlua.compile(source)
+    if not compiled then
+      local err_text = tostring(compile_err)
+      local msg = ("QuickStart failed to compile %s: %s"):format(template_path, err_text)
+      return vim.notify(msg, vim.log.levels.ERROR)
+    end
+    local ok, rendered = pcall(compiled, options)
+    if not ok then
+      local err_text = tostring(rendered)
+      local msg = ("QuickStart failed to render %s: %s"):format(template_path, err_text)
+      return vim.notify(msg, vim.log.levels.ERROR)
+    end
+    file.content = rendered
   end
 
   -- A file may have appeared since the checks above. Never truncate it.

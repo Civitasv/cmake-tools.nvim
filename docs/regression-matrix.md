@@ -7,7 +7,7 @@ zero-dependency built-in runner (`tests/runner.lua`) with a 90s suite timeout.
 
 | Feature / contract | Executable evidence | Remaining / platform notes |
 | --- | --- | --- |
-| Setup, commands, public API, zero plenary | `public_api_spec`, `lifecycle_contract_spec`, `workflow_regression_spec` | Lazy command registration verified. Repeated setup clears the optional kits path |
+| Setup, commands, public API, zero plenary | `public_api_spec`, `lifecycle_contract_spec`, `workflow_regression_spec`, `quickstart_templates_spec` | Lazy command registration verified. Repeated setup clears optional paths (`cmake_kits_path`, `cmake_quickstart_template_dir`) |
 | Configure, build, automatic configure | `cmake_workflow_spec`, `preset_workflow_spec`, `workflow_regression_spec`, `process_lifecycle_spec` | Active executor rejection, stop, and real configure cancellation verified |
 | Quick Build / Run, target selection | `cmake_workflow_spec`, `workflow_regression_spec`, `workflow_continuation_spec` | Picker selection, cancellation, and project-switch guards verified |
 | Run, launch args, working directory, wrapper | `cmake_workflow_spec`, `workflow_regression_spec`, `run_unconfigured_spec`, `preset_workflow_spec` | In-source queries, targetless preset arguments, target args/env overrides and wrapper boundaries verified |
@@ -26,7 +26,7 @@ zero-dependency built-in runner (`tests/runner.lua`) with a 90s suite timeout.
 | Settings and Target Settings | `settings_window_spec`, `lifecycle_contract_spec`, `workflow_regression_spec` | Native floating `window.lua`, sandboxed `setfenv` evaluation, popup persistence and stale window rejection verified |
 | DAP / Quick Debug / Debug Current File | `cmake_workflow_spec`, `workflow_regression_spec`, `workflow_continuation_spec`, `integration/optional_plugins`, `integration/gdb_debug` | Missing model retry bound, dispatch callback, real `nvim-dap` peer and real GDB breakpoint/continue verified |
 | LSP configuration & refresh | `cmake_workflow_spec`, `editor_contract_spec`, `integration/lsp_refresh`, `integration/lsp_native` | Auto-detection for `clangd`/`ccls` without legacy hooks, functional `cmd` and detached client refresh, repeated `setup()` reset, ancestor root matching, and sibling workspace exclusion verified across legacy `:LspRestart` and native `vim.lsp.start` |
-| Telescope / pickers / virtual text / QuickStart | `cmake_workflow_spec`, `editor_contract_spec`, `quickstart_library_spec`, `quickstart_cpp_library_spec`, `integration/optional_plugins` | O(1) source-target index, repeated `setup()`, QuickStart C/C++ executable/library, delayed directory changes and existing source protection |
+| Telescope / pickers / virtual text / QuickStart | `cmake_workflow_spec`, `editor_contract_spec`, `quickstart_library_spec`, `quickstart_cpp_library_spec`, `quickstart_templates_spec`, `integration/optional_plugins` | O(1) source-target index, repeated `setup()`, QuickStart C/C++ executable/library, per-file custom template overrides/fallback and `~` expansion, delayed directory changes and existing source protection |
 | Autocommands & async project switching | `lifecycle_contract_spec`, `async_project_switch_spec`, `disable_regenerate_spec`, `workflow_continuation_spec` | Disable-after-enable, project switch, and stale continuation guards verified |
 | Platform and Neovim 0.10+ matrix | Linux (`v0.11.5`, `stable`, `nightly`), `v0.10.4` min probe, Windows (4 shards), macOS (`arm64`) | Covered by required CI workflows (`.github/workflows/main.yml`) |
 
@@ -48,5 +48,5 @@ Registration checks live in `public_api_spec.lua`:
 | `CMakeSelectCwd`, `CMakeSelectBuildDir` | `lifecycle_contract_spec` |
 | `CMakeOpenExecutor`, `CMakeOpenRunner`, `CMakeCloseExecutor`, `CMakeCloseRunner`, `CMakeStopExecutor`, `CMakeStopRunner` | `lifecycle_contract_spec`, `utils_run_spec` |
 | `CMakeSettings`, `CMakeTargetSettings` | `lifecycle_contract_spec`, `workflow_regression_spec`, `settings_window_spec` |
-| `CMakeQuickStart` | `editor_contract_spec`, `quickstart_library_spec`, `quickstart_cpp_library_spec` |
+| `CMakeQuickStart` | `editor_contract_spec`, `quickstart_library_spec`, `quickstart_cpp_library_spec`, `quickstart_templates_spec` |
 | `CMakeShowTargetFiles` | `cmake_workflow_spec`, `workflow_continuation_spec`, `integration/optional_plugins` |

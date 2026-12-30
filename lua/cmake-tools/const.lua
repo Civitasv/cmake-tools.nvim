@@ -1,6 +1,7 @@
 local osys = require("cmake-tools.osys")
 ---@class Const
 ---@field cmake_kits_path? string
+---@field cmake_quickstart_template_dir? string
 ---@field lsp_type? "clangd"|"ccls"
 ---@field ctest_extra_args string[]
 ---@field cmake_build_directory cmake.Directory
@@ -32,6 +33,7 @@ local const = {
     target = vim.uv.cwd, -- path or function returning path to directory, this is used only if action == "soft_link" or action == "copy"
   },
   cmake_kits_path = nil, -- this is used to specify global cmake kits path, see CMakeKits for detailed usage
+  cmake_quickstart_template_dir = nil, -- optional directory containing custom QuickStart templates; overrides built-in templates per file
   cmake_variants_message = {
     short = { show = true }, -- whether to show short message
     long = { show = true, max_length = 40 }, -- whether to show long message
@@ -163,6 +165,7 @@ const_mt.__index = const_mt
 function const_mt.setup(values)
   local merged = vim.tbl_deep_extend("force", vim.deepcopy(defaults), values or {})
   const.cmake_kits_path = nil
+  const.cmake_quickstart_template_dir = nil
   const.lsp_type = nil
   for k, v in pairs(merged) do
     const[k] = v

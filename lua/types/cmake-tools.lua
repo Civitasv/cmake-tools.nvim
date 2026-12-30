@@ -131,6 +131,7 @@
 ---@field cmake_build_directory? cmake.Directory
 ---@field cmake_compile_commands_options? {action?: "soft_link"|"copy"|"lsp"|"none",target?:cmake.Directory}
 ---@field cmake_kits_path? string
+---@field cmake_quickstart_template_dir? string
 ---@field cmake_variants_message? {short?:{show:boolean},long?:{show:boolean,max_length?:integer}}
 ---@field cmake_dap_configuration? cmake.DapConfig
 ---@field cmake_executor? cmake.BackendOverrides
