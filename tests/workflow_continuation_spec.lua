@@ -400,4 +400,21 @@ describe("asynchronous workflow continuation", function()
     assert.is_false(results[1]:is_ok())
     assert.is_false(results[2]:is_ok())
   end)
+
+  it("reports an empty launch list without opening an empty picker", function()
+    local cfg = cmake.get_config()
+    cfg.launch_target = "gone"
+    cfg.get_codemodel_targets = function()
+      return require("cmake-tools.result"):new(0, {})
+    end
+    vim.ui.select = function()
+      error("empty picker")
+    end
+    local results = {}
+    cmake.run({}, function(result)
+      table.insert(results, result)
+    end)
+    assert.equals(1, #results)
+    assert.equals(require("cmake-tools.types").NOT_SELECT_LAUNCH_TARGET, results[1].code)
+  end)
 end)

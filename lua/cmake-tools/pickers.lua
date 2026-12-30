@@ -107,7 +107,7 @@ function M.select_kit(context, api, current_context, callback)
       end)
     )
   else
-    callback(Result:new_error(Types.CANNOT_FIND_CMAKE_KITS, "Cannot find CMakeKits file"))
+    callback(Result:new_error(Types.CANNOT_FIND_KITS_FILE, "Cannot find CMakeKits file"))
     log.error("Cannot find CMakeKits.[json|yaml] at Root (" .. config.cwd .. ")!!")
   end
 end
@@ -131,7 +131,7 @@ function M.select_configure_preset(context, api, current_context, callback)
     local configure_preset_names = presets:get_configure_preset_names()
     local format_preset_name = function(p_name)
       local p = presets:get_configure_preset(p_name)
-      return p.displayName or p.name
+      return p and (p.displayName or p.name) or p_name
     end
     local project = context:snapshot()
     vim.ui.select(
@@ -182,7 +182,7 @@ function M.select_test_preset(context, api, current_context, callback)
     local test_preset_names = presets:get_test_preset_names()
     local format_preset_name = function(p_name)
       local p = presets:get_test_preset(p_name)
-      return p.displayName or p.name
+      return p and (p.displayName or p.name) or p_name
     end
     local project = context:snapshot()
     vim.ui.select(
@@ -233,7 +233,7 @@ function M.select_build_preset(context, api, current_context, callback)
       presets:get_build_preset_names({ include_disabled = config:show_disabled_build_presets() })
     local format_preset_name = function(p_name)
       local p = presets:get_build_preset(p_name)
-      return p.displayName or p.name
+      return p and (p.displayName or p.name) or p_name
     end
     local project = context:snapshot()
     vim.ui.select(
@@ -287,58 +287,78 @@ end
 ---@param current_context fun(): cmake.ProjectContext
 ---@param regenerate boolean
 ---@param callback? fun(result: cmake.Result)
-function M.select_build_target(context, api, current_context, regenerate, callback)
+---@param building boolean
+local function select_target(context, api, current_context, regenerate, callback, building)
   local config = context.config
-  callback = type(callback) == "function" and callback or function(_) end
+  callback = type(callback) == "function" and callback or function() end
   local project = context:snapshot()
-  if not (config:has_build_directory()) then
-    return api.generate({ bang = false, fargs = {} }, function(result)
-      if not Workflow.continue_in_project(current_context(), project, callback, result) then
-        return
-      end
-      if result:is_ok() then
-        api.select_build_target(true, callback)
-      else
-        callback(result)
-      end
-    end)
+  local function list()
+    return building and config:build_targets() or config:launch_targets()
   end
-
-  local targets_res = config:build_targets()
-
-  if targets_res.code ~= Types.SUCCESS then
-    if not regenerate then
-      callback(targets_res)
-      return
-    else
-      return api.generate({ bang = true, fargs = {} }, function(result)
-        if not Workflow.continue_in_project(current_context(), project, callback, result) then
+  local function pick(result)
+    if not result:is_ok() then
+      return callback(result)
+    end
+    local code = building and Types.NOT_SELECT_BUILD_TARGET or Types.NOT_SELECT_LAUNCH_TARGET
+    local targets = result.data.targets
+    if #targets == 0 then
+      return callback(Result:new_error(code, "No matching targets"))
+    end
+    local prompt = building and "Select build target" or "Select launch target"
+    vim.ui.select(
+      result.data.display_targets,
+      { prompt = prompt },
+      vim.schedule_wrap(function(_, idx)
+        if not Workflow.continue_in_project(current_context(), project, callback) then
           return
         end
-        if result:is_ok() then
-          api.select_build_target(false, callback)
+        if not idx then
+          return callback(Result:new_error(code, "No target selected: cancelled"))
+        end
+        if building then
+          config.build_target = { targets[idx] }
+          callback(Result:new(Types.SUCCESS, config.build_target))
         else
-          callback(result)
+          config.launch_target = targets[idx]
+          callback(Result:new(Types.SUCCESS, config.launch_target))
         end
       end)
+    )
+  end
+  local exists = config:has_build_directory()
+  if exists then
+    local result = list()
+    if result:is_ok() or not regenerate then
+      return pick(result)
     end
   end
-  local targets, display_targets = targets_res.data.targets, targets_res.data.display_targets
-  vim.ui.select(
-    display_targets,
-    { prompt = "Select build target" },
-    vim.schedule_wrap(function(_, idx)
-      if not Workflow.continue_in_project(current_context(), project, callback) then
-        return
-      end
-      if not idx then
-        callback(Result:new_error(Types.NOT_SELECT_BUILD_TARGET, "No target selected: cancelled"))
-        return
-      end
-      config.build_target = { targets[idx] }
-      callback(Result:new(Types.SUCCESS, config.build_target, nil))
-    end)
-  )
+  return api.generate({ bang = exists, fargs = {} }, function(result)
+    if not Workflow.continue_in_project(current_context(), project, callback, result) then
+      return
+    end
+    if not result:is_ok() then
+      return callback(result)
+    end
+    pick(list())
+  end)
+end
+
+---@param context cmake.ProjectContext
+---@param api table
+---@param current_context fun(): cmake.ProjectContext
+---@param regenerate boolean
+---@param callback? fun(result: cmake.Result)
+function M.select_build_target(context, api, current_context, regenerate, callback)
+  return select_target(context, api, current_context, regenerate, callback, true)
+end
+
+---@param context cmake.ProjectContext
+---@param api table
+---@param current_context fun(): cmake.ProjectContext
+---@param regenerate boolean
+---@param callback? fun(result: cmake.Result)
+function M.select_launch_target(context, api, current_context, regenerate, callback)
+  return select_target(context, api, current_context, regenerate, callback, false)
 end
 
 ---@param context cmake.ProjectContext
@@ -355,7 +375,7 @@ function M.get_cmake_launch_targets(context, api, current_context, callback)
         return
       end
       if result:is_ok() then
-        api.get_cmake_launch_targets(callback)
+        callback(config:launch_targets())
       else
         callback(result)
       end
@@ -363,66 +383,6 @@ function M.get_cmake_launch_targets(context, api, current_context, callback)
   end
 
   callback(config:launch_targets())
-end
-
----@param context cmake.ProjectContext
----@param api table
----@param current_context fun(): cmake.ProjectContext
----@param regenerate boolean
----@param callback? fun(result: cmake.Result)
-function M.select_launch_target(context, api, current_context, regenerate, callback)
-  local config = context.config
-  callback = type(callback) == "function" and callback or function(_) end
-  local project = context:snapshot()
-  if not (config:has_build_directory()) then
-    return api.generate({ bang = false, fargs = {} }, function(result)
-      if not Workflow.continue_in_project(current_context(), project, callback, result) then
-        return
-      end
-      if result:is_ok() then
-        api.select_launch_target(true, callback)
-      else
-        callback(result)
-      end
-    end)
-  end
-
-  local targets_res = config:launch_targets()
-
-  if targets_res.code ~= Types.SUCCESS then
-    if not regenerate then
-      callback(targets_res)
-      return
-    else
-      return api.generate({ bang = true, fargs = {} }, function(result)
-        if not Workflow.continue_in_project(current_context(), project, callback, result) then
-          return
-        end
-        if result:is_ok() then
-          api.select_launch_target(false, callback)
-        else
-          callback(result)
-        end
-      end)
-    end
-  end
-  local targets, display_targets = targets_res.data.targets, targets_res.data.display_targets
-
-  vim.ui.select(
-    display_targets,
-    { prompt = "Select launch target" },
-    vim.schedule_wrap(function(_, idx)
-      if not Workflow.continue_in_project(current_context(), project, callback) then
-        return
-      end
-      if not idx then
-        callback(Result:new_error(Types.NOT_SELECT_LAUNCH_TARGET, "No target selected: cancelled"))
-        return
-      end
-      config.launch_target = targets[idx]
-      callback(Result:new(Types.SUCCESS, config.launch_target, nil))
-    end)
-  )
 end
 
 ---@param context cmake.ProjectContext
@@ -557,7 +517,7 @@ function M.build_current_file(context, api, current_context, opt)
     return log.error("Current file is not belong to any library.")
   end
   if #targets == 1 then
-    return api.build({ target = targets[1], args = opt.fargs })
+    return api.build({ target = targets[1], fargs = opt.fargs, bang = opt.bang })
   end
 
   local project = context:snapshot()
@@ -568,7 +528,7 @@ function M.build_current_file(context, api, current_context, opt)
       if not idx or not current_context():is_current(project) then
         return
       end
-      return api.build({ target = targets[idx], args = opt.fargs })
+      return api.build({ target = targets[idx], fargs = opt.fargs, bang = opt.bang })
     end)
   )
 end
@@ -619,8 +579,12 @@ function M.show_target_files(context, api, current_context, opt)
     local project = context:snapshot()
     if not (config:has_build_directory()) then
       return api.generate({ bang = false, fargs = {} }, function(result)
-        if result:is_ok() and current_context():is_current(project) then
-          api.show_target_files(opt)
+        if
+          result:is_ok()
+          and current_context():is_current(project)
+          and config:has_build_directory()
+        then
+          M.show_target_files(context, api, current_context, opt)
         end
       end)
     end

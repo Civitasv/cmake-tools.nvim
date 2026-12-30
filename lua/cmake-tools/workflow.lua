@@ -688,6 +688,10 @@ local function quick(context, api, current_context, opt, callback, action)
     if not result:is_ok() then
       return callback(result)
     end
+    if #result.data.targets == 0 then
+      local code = building and Types.NOT_SELECT_BUILD_TARGET or Types.NOT_SELECT_LAUNCH_TARGET
+      return callback(Result:new_error(code, "No matching targets"))
+    end
     vim.ui.select(
       result.data.display_targets,
       { prompt = "Select target to " .. action },
