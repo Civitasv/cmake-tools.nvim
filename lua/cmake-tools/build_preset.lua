@@ -1,6 +1,7 @@
 local osys = require("cmake-tools.osys")
 
 ---@class BuildPreset: CMakeBuildPreset
+---@field valid boolean
 local BuildPreset = {}
 
 ---@param cwd string
@@ -16,6 +17,7 @@ function BuildPreset:new(cwd, obj)
     instance.valid = true
   end
 
+  ---@cast instance BuildPreset
   return instance
 end
 
@@ -27,7 +29,9 @@ function BuildPreset:get_build_target()
   if type(self.targets) == "string" then
     return { self.targets }
   elseif type(self.targets) == "table" then
-    return self.targets
+    local names = self.targets
+    ---@cast names string[]
+    return names
   end
   return nil
 end

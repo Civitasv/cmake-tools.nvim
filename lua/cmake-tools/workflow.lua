@@ -13,8 +13,8 @@ local ctest = require("cmake-tools.test.ctest")
 
 local M = {}
 
----@param callback? fun(result: cmake.Result)
----@return fun(result: cmake.Result)
+---@param callback? cmake.Callback
+---@return cmake.Callback
 local function ensure_callback(callback)
   return type(callback) == "function" and callback or function() end
 end
@@ -30,6 +30,7 @@ function M.check_active_job(config, callback)
   return false
 end
 
+---@param config Config
 ---@param callback fun(result: cmake.Result)
 ---@return cmake.Result?
 function M.get_configuration(config, callback)
@@ -44,6 +45,10 @@ end
 
 -- A workflow may continue after a picker or process has completed. Never
 -- start another task using the settings of a newly selected project.
+---@param project_context cmake.ProjectContext
+---@param snapshot cmake.Snapshot
+---@param callback cmake.Callback
+---@param result? cmake.Result
 function M.continue_in_project(project_context, snapshot, callback, result)
   if project_context:is_current(snapshot) then
     return true
@@ -57,6 +62,8 @@ function M.continue_in_project(project_context, snapshot, callback, result)
 end
 
 --- Clean targets; preserve the no-cache successful no-op.
+---@param project cmake.ProjectContext
+---@param callback? cmake.Callback
 function M.clean(project, callback)
   local config = project.config
   local const = project.settings
@@ -88,6 +95,9 @@ function M.clean(project, callback)
 end
 
 --- Install targets from the current build directory.
+---@param project cmake.ProjectContext
+---@param opt? cmake.InstallOpts
+---@param callback? cmake.Callback
 function M.install(project, opt, callback)
   local config = project.config
   local const = project.settings
@@ -114,6 +124,11 @@ end
 
 --- Discover and run CTest selections; generation and the current-project guard
 --- are supplied by the facade so delayed continuations cannot use a new project.
+---@param context cmake.ProjectContext
+---@param api cmake.Api
+---@param current_context cmake.CurrentContext
+---@param opt? cmake.CommandOpts
+---@param callback? cmake.Callback
 function M.run_test(context, api, current_context, opt, callback)
   local config = context.config
   local const = context.settings
@@ -232,6 +247,11 @@ function M.run_test(context, api, current_context, opt, callback)
   end, const.ctest_command, config.cwd)
 end
 
+---@param context cmake.ProjectContext
+---@param api cmake.Api
+---@param current_context cmake.CurrentContext
+---@param opt? cmake.CommandOpts
+---@param callback? cmake.Callback
 function M.generate(context, api, current_context, opt, callback)
   local config = context.config
   local const = context.settings
@@ -383,6 +403,11 @@ local function add_build_options(args, defaults, extra)
   end
 end
 
+---@param context cmake.ProjectContext
+---@param api cmake.Api
+---@param current_context cmake.CurrentContext
+---@param opt? cmake.BuildOpts
+---@param callback? cmake.Callback
 function M.build(context, api, current_context, opt, callback)
   local config = context.config
   local const = context.settings
@@ -534,7 +559,7 @@ end
 
 ---@param context cmake.ProjectContext
 ---@param api cmake.Api
----@param current_context fun(): cmake.ProjectContext
+---@param current_context cmake.CurrentContext
 ---@param opt cmake.RunOpts
 ---@param callback fun(result: cmake.Result)
 ---@param dap? {run: fun(config: cmake.DapConfig)}
@@ -568,13 +593,17 @@ local function launch(context, api, current_context, opt, callback, dap)
       if not result:is_ok() then
         return callback(result)
       end
+      local program = result.data
+      if type(program) ~= "string" then
+        return callback(Result:new_error(Types.NOT_EXECUTABLE, "Missing launch path"))
+      end
       local cwd = api.get_launch_path(target)
       local args = opt.target and opt.args
         or utils.get_nested(config, "target_settings", target, "args")
         or {}
       local env = environment.get_run_environment(config, target)
       if not dap then
-        local cmd, argv = utils.apply_wrap_call(opt.wrap_call, result.data, args)
+        local cmd, argv = utils.apply_wrap_call(opt.wrap_call, program, args)
         return utils.run(cmd, config.env_script, env, argv, cwd, config.runner, callback)
       end
       for key, value in pairs(env) do
@@ -582,7 +611,7 @@ local function launch(context, api, current_context, opt, callback, dap)
       end
       local options = vim.tbl_extend("force", {
         name = target,
-        program = result.data,
+        program = program,
         cwd = cwd,
         args = args,
         env = next(env) and env or nil,
@@ -649,10 +678,20 @@ local function launch(context, api, current_context, opt, callback, dap)
   return select_target(false)
 end
 
+---@param context cmake.ProjectContext
+---@param api cmake.Api
+---@param current_context cmake.CurrentContext
+---@param opt? cmake.RunOpts
+---@param callback? cmake.Callback
 function M.run(context, api, current_context, opt, callback)
   return launch(context, api, current_context, opt or {}, ensure_callback(callback))
 end
 
+---@param context cmake.ProjectContext
+---@param api cmake.Api
+---@param current_context cmake.CurrentContext
+---@param opt? cmake.RunOpts
+---@param callback? cmake.Callback
 function M.debug(context, api, current_context, opt, callback)
   callback = ensure_callback(callback)
   local ok, dap = pcall(require, "dap")
@@ -664,6 +703,11 @@ function M.debug(context, api, current_context, opt, callback)
   return launch(context, api, current_context, opt or {}, callback, dap)
 end
 
+---@param context cmake.ProjectContext
+---@param api cmake.Api
+---@param current_context cmake.CurrentContext
+---@param opt? cmake.CommandOpts
+---@param callback? cmake.Callback
 ---@param action "build"|"run"|"debug"
 local function quick(context, api, current_context, opt, callback, action)
   callback = ensure_callback(callback)
@@ -721,14 +765,29 @@ local function quick(context, api, current_context, opt, callback, action)
   end)
 end
 
+---@param context cmake.ProjectContext
+---@param api cmake.Api
+---@param current_context cmake.CurrentContext
+---@param opt? cmake.CommandOpts
+---@param callback? cmake.Callback
 function M.quick_build(context, api, current_context, opt, callback)
   return quick(context, api, current_context, opt, callback, "build")
 end
 
+---@param context cmake.ProjectContext
+---@param api cmake.Api
+---@param current_context cmake.CurrentContext
+---@param opt? cmake.CommandOpts
+---@param callback? cmake.Callback
 function M.quick_run(context, api, current_context, opt, callback)
   return quick(context, api, current_context, opt, callback, "run")
 end
 
+---@param context cmake.ProjectContext
+---@param api cmake.Api
+---@param current_context cmake.CurrentContext
+---@param opt? cmake.CommandOpts
+---@param callback? cmake.Callback
 function M.quick_debug(context, api, current_context, opt, callback)
   return quick(context, api, current_context, opt, callback, "debug")
 end

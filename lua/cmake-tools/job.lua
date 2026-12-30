@@ -1,4 +1,20 @@
-local unpack = table.unpack or unpack
+---@class cmake.Job
+---@field command string
+---@field pid? integer
+---@field is_shutdown boolean
+---@field result fun(self:cmake.Job):string[]
+---@field stop fun(self:cmake.Job)
+---@field _stdout_lines string[]
+---@field _system? vim.SystemObj
+
+---@class cmake.JobOptions
+---@field command string
+---@field args? string[]
+---@field cwd? string
+---@field env? cmake.Environment|string[]
+---@field on_stdout? fun(err:string?,line:string?)
+---@field on_stderr? fun(err:string?,line:string?)
+---@field on_exit? fun(job:cmake.Job,code:integer,signal:integer)
 
 local Job = {}
 
@@ -76,8 +92,8 @@ local function make_line_emitter(callback, collector)
   return push, flush
 end
 
----@param opts { command: string, args?: string[], cwd?: string, env?: table, on_stdout?: fun(err: string?, line: string?), on_stderr?: fun(err: string?, line: string?), on_exit?: fun(job: table, code: integer, signal: integer) }
----@return table
+---@param opts cmake.JobOptions
+---@return cmake.Job
 function Job.start(opts)
   local argv = { opts.command }
   if opts.args then
@@ -120,6 +136,7 @@ function Job.start(opts)
     end
   end
 
+  ---@cast handle cmake.Job
   local sys = vim.system(argv, {
     cwd = opts.cwd,
     env = normalize_env(opts.env),

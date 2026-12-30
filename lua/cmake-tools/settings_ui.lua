@@ -3,10 +3,11 @@ local Types = require("cmake-tools.types")
 local log = require("cmake-tools.log")
 local window = require("cmake-tools.window")
 
+---@alias cmake.PathVars cmake.BaseVars|table<string,string|number|table<string,string|number>>
 local M = {}
 
 ---@param path string
----@param vars table<string, string|number|table>
+---@param vars cmake.PathVars
 ---@return string
 function M.substitute_path(path, vars)
   for key, value in pairs(vars) do
@@ -31,6 +32,7 @@ end
 ---@return cmake.BaseVars
 function M.get_base_vars(context)
   ---@class cmake.BaseVars
+  ---@field dir {build:string,binary:string}
   local vars = { dir = {} }
 
   vars.dir.build = context.config:build_directory_path() .. "/"
@@ -47,11 +49,7 @@ function M.get_target_vars(context, target)
 
   config:update_build_directory()
 
-  local codemodel = config:get_code_model_info()
-  if not codemodel then
-    return
-  end
-  local model = codemodel[target]
+  local model = config:get_code_model_info()[target]
   if not model then
     return
   end
@@ -64,36 +62,22 @@ function M.get_target_vars(context, target)
 end
 
 ---@param context cmake.ProjectContext
----@param api table
 ---@param target string
 ---@return string
-function M.get_launch_path(context, api, target)
+function M.get_launch_path(context, target)
   local config = context.config
-  local model = config:get_code_model_info()[target]
-  local result = config:get_launch_target_from_info(model)
-  local target_path = result.data
-
-  local launch_path = vim.fn.fnamemodify(target_path, ":h")
-
-  if config.base_settings.working_dir and type(config.base_settings.working_dir) == "string" then
-    launch_path = api.substitute_path(config.base_settings.working_dir, api.get_target_vars(target))
+  local vars = M.get_target_vars(context, target)
+  if not vars then
+    return config:build_directory_path()
   end
-
-  if
-    config.target_settings[target]
-    and config.target_settings[target].working_dir
-    and type(config.target_settings[target].working_dir) == "string"
-  then
-    launch_path = config.target_settings[target].working_dir
-    launch_path = api.substitute_path(launch_path, api.get_target_vars(target))
-  end
-
-  return launch_path
+  local settings = config.target_settings[target]
+  local dir = settings and settings.working_dir or config.base_settings.working_dir
+  return type(dir) == "string" and M.substitute_path(dir, vars) or vars.dir.binary
 end
 
 ---@param str string
 ---@return boolean ok
----@return table? value
+---@return Config.BaseSettings|cmake.TargetSettings|nil value
 local function convert_to_table(str)
   -- Do a roundtrip in an empty global environment to strip unsupported values like functions.
   local fn = loadstring(str)
@@ -119,7 +103,7 @@ local function convert_to_table(str)
   setfenv(roundtrip, {})
 
   local rt_ok, rt_value = pcall(roundtrip)
-  if not rt_ok then
+  if not rt_ok or type(rt_value) ~= "table" then
     return false
   end
 
@@ -127,7 +111,7 @@ local function convert_to_table(str)
 end
 
 ---@param context cmake.ProjectContext
----@param api table
+---@param api cmake.Api
 function M.settings(context, api)
   local config = context.config
   if utils.has_active_job(config.runner, config.executor) then
@@ -141,7 +125,7 @@ function M.settings(context, api)
 
   if not window.is_open() then
     local prev_build_dir = config.base_settings.build_dir
-    local content = "local vars = " .. vim.inspect(api.get_base_vars())
+    local content = "local vars = " .. vim.inspect(M.get_base_vars(context))
     content = content .. "\nreturn " .. vim.inspect(config.base_settings)
 
     local snapshot = context:snapshot(true)
@@ -152,7 +136,8 @@ function M.settings(context, api)
         return
       end
       local ok, val = convert_to_table(str)
-      if ok then
+      if ok and val then
+        ---@cast val Config.BaseSettings
         config.base_settings = val
       end
     end
@@ -162,7 +147,8 @@ function M.settings(context, api)
         return
       end
       local ok, val = convert_to_table(str)
-      if ok then
+      if ok and val then
+        ---@cast val Config.BaseSettings
         config.base_settings = val
         if prev_build_dir ~= config.base_settings.build_dir then
           api.select_build_dir({ args = config.base_settings.build_dir })
@@ -174,9 +160,8 @@ function M.settings(context, api)
 end
 
 ---@param context cmake.ProjectContext
----@param api table
----@param opt vim.api.keyset.create_user_command.command_args
-function M.target_settings(context, api, opt)
+---@param opt cmake.CommandOpts
+function M.target_settings(context, opt)
   local config = context.config
   if utils.has_active_job(config.runner, config.executor) then
     return
@@ -187,7 +172,7 @@ function M.target_settings(context, api, opt)
     return log.error(result.message)
   end
 
-  local target = opt.fargs[1] or api.get_launch_target()
+  local target = (opt.fargs and opt.fargs[1]) or config.launch_target
 
   if target == nil then
     log.warn("No launch target selected!")
@@ -204,7 +189,7 @@ function M.target_settings(context, api, opt)
       inherit_base_environment = true,
       env = {},
     })
-    local target_vars = api.get_target_vars(target)
+    local target_vars = M.get_target_vars(context, target)
     if not target_vars then
       log.info("Target has not been configured!")
       return
@@ -222,7 +207,8 @@ function M.target_settings(context, api, opt)
         return
       end
       local ok, val = convert_to_table(str)
-      if ok then
+      if ok and val then
+        ---@cast val cmake.TargetSettings
         config.target_settings[target] = val
       end
     end

@@ -1,11 +1,7 @@
 local log = require("cmake-tools.log")
 local Job = require("cmake-tools.job")
 
----@alias quickfix_show '"always"'|'"only_on_error"'
----@alias quickfix_position '"belowright"'|'"bottom"'|'"top"'
----@alias quickfix_opts_type {show:quickfix_show, position:quickfix_position, size:number}
---
----@class quickfix : executor, runner
+---@class quickfix : cmake.Backend
 local _quickfix = {
   job = nil,
 }
@@ -77,7 +73,7 @@ function _quickfix.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output
 end
 
 ---Checks if there is an active job
----@param opts quickfix_opts_type options for this adapter
+---@param opts cmake.QuickfixOptions options for this adapter
 ---@return boolean
 function _quickfix.has_active_job(opts)
   if not _quickfix.job or _quickfix.job.is_shutdown then
@@ -92,7 +88,7 @@ function _quickfix.has_active_job(opts)
 end
 
 ---Stop the active job
----@param opts quickfix_opts_type options for this adapter
+---@param opts cmake.QuickfixOptions options for this adapter
 ---@return nil
 function _quickfix.stop(opts)
   if not _quickfix.job or _quickfix.job.is_shutdown then

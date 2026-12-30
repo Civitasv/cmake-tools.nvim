@@ -11,6 +11,7 @@ local session = require("cmake-tools.session")
 local Project = {}
 Project.__index = Project
 
+---@param settings Const
 function Project.setup(settings)
   session.setup(settings)
 end
@@ -53,7 +54,16 @@ function Project:invalidate()
   self.revision = self.revision + 1
 end
 
+---@class cmake.Snapshot
+---@field context cmake.ProjectContext
+---@field config Config
+---@field revision integer
+---@field source_dir string
+---@field build_dir? string
+
 ---Capture identity without freezing selections that a workflow legitimately changes.
+---@param include_build_dir? boolean
+---@return cmake.Snapshot
 function Project:snapshot(include_build_dir)
   return {
     context = self,
@@ -64,6 +74,8 @@ function Project:snapshot(include_build_dir)
   }
 end
 
+---@param snapshot cmake.Snapshot
+---@return boolean
 function Project:is_current(snapshot)
   return snapshot.context == self
     and snapshot.config == self.config

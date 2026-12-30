@@ -12,8 +12,10 @@ local Pickers = require("cmake-tools.pickers")
 local SettingsUI = require("cmake-tools.settings_ui")
 
 -- Keep the ProjectContext as the single source of truth for the active Config.
+---@type cmake.ProjectContext
 local project_context
 
+---@class cmake.Api
 local cmake = {}
 
 local function current_context()
@@ -24,12 +26,14 @@ local function current_config()
   return project_context and project_context.config
 end
 
----@class cmake.CommandOpts : vim.api.keyset.create_user_command.command_args
+---@class cmake.CommandOpts
+---@field bang? boolean
+---@field fargs? string[]
 ---@field target? string
 ---@field args? string[]
 
 --- Setup cmake-tools
----@param values table
+---@param values? cmake.SetupOptions
 function cmake.setup(values)
   const.setup(values)
   Project.setup(const)
@@ -82,7 +86,7 @@ function cmake.build(opt, callback)
   return Workflow.build(project_context, cmake, current_context, opt, callback)
 end
 
----@param opt vim.api.keyset.create_user_command.command_args
+---@param opt cmake.CommandOpts
 ---@param callback? fun(result: cmake.Result)
 function cmake.quick_build(opt, callback)
   return Workflow.quick_build(project_context, cmake, current_context, opt, callback)
@@ -134,7 +138,7 @@ function cmake.open_cache()
 end
 
 ---@param path string
----@param vars table<string, string|number|table>
+---@param vars cmake.PathVars
 ---@return string
 function cmake.substitute_path(path, vars)
   return SettingsUI.substitute_path(path, vars)
@@ -143,7 +147,7 @@ end
 ---@param target string
 ---@return string
 function cmake.get_launch_path(target)
-  return SettingsUI.get_launch_path(project_context, cmake, target)
+  return SettingsUI.get_launch_path(project_context, target)
 end
 
 ---@class cmake.RunOpts:cmake.CommandOpts
@@ -156,14 +160,14 @@ function cmake.run(opt, callback)
   return Workflow.run(project_context, cmake, current_context, opt, callback)
 end
 
----@param opt vim.api.keyset.create_user_command.command_args
+---@param opt cmake.CommandOpts
 ---@param callback? fun(result: cmake.Result)
 function cmake.quick_run(opt, callback)
   return Workflow.quick_run(project_context, cmake, current_context, opt, callback)
 end
 
 -- Set args for launch target
----@param opt vim.api.keyset.create_user_command.command_args
+---@param opt cmake.CommandOpts
 function cmake.launch_args(opt)
   local config = current_config()
   if utils.has_active_job(config.runner, config.executor) then
@@ -236,12 +240,12 @@ function cmake.settings()
   return SettingsUI.settings(project_context, cmake)
 end
 
----@param opt vim.api.keyset.create_user_command.command_args
+---@param opt cmake.CommandOpts
 function cmake.target_settings(opt)
-  return SettingsUI.target_settings(project_context, cmake, opt)
+  return SettingsUI.target_settings(project_context, opt)
 end
 
----@param opt vim.api.keyset.create_user_command.command_args
+---@param opt cmake.CommandOpts
 ---@param callback? fun(result: cmake.Result)
 function cmake.run_test(opt, callback)
   return Workflow.run_test(project_context, cmake, current_context, opt, callback)
@@ -252,7 +256,7 @@ function cmake.run_current_file(opt)
   return Pickers.run_current_file(project_context, cmake, current_context, opt)
 end
 
----@param opt vim.api.keyset.create_user_command.command_args
+---@param opt cmake.CommandOpts
 function cmake.build_current_file(opt)
   return Pickers.build_current_file(project_context, cmake, current_context, opt)
 end
@@ -263,7 +267,7 @@ function cmake.get_config()
   return current_config()
 end
 
----@return string[]?
+---@return string|string[]|nil
 function cmake.get_build_target()
   return current_config().build_target
 end
@@ -271,8 +275,10 @@ end
 ---@return string?
 function cmake.get_build_target_path()
   local result = current_config():get_build_target()
-  local target_path = result.data
-  return target_path
+  local path = result.data
+  if type(path) == "string" then
+    return path
+  end
 end
 
 ---@return string?
@@ -283,8 +289,10 @@ end
 ---@return string?
 function cmake.get_launch_target_path()
   local result = current_config():get_launch_target()
-  local target_path = result.data
-  return target_path
+  local path = result.data
+  if type(path) == "string" then
+    return path
+  end
 end
 
 ---Preserve the public v1 error Result while internal callers always receive a map.
@@ -388,7 +396,7 @@ end
 --[[ end ]]
 
 function cmake.configure_compile_commands()
-  return Editor.configure_compile_commands(project_context, cmake)
+  return Editor.configure_compile_commands(project_context)
 end
 
 function cmake.copy_compile_commands()
@@ -400,25 +408,25 @@ function cmake.compile_commands_from_soft_link()
 end
 
 function cmake.compile_commands_from_lsp()
-  return Editor.compile_commands_from_lsp(project_context, cmake)
+  return Editor.compile_commands_from_lsp(project_context)
 end
 
----@param new_config table
+---@param new_config vim.lsp.ClientConfig
 function cmake.clangd_on_new_config(new_config)
   return Editor.clangd_on_new_config(project_context, new_config)
 end
 
----@param new_config table
+---@param new_config vim.lsp.ClientConfig
 function cmake.ccls_on_new_config(new_config)
   return Editor.ccls_on_new_config(project_context, new_config)
 end
 
----@param cwd_path vim.api.keyset.create_user_command.command_args
+---@param cwd_path {args:string}
 function cmake.select_cwd(cwd_path)
   return Pickers.select_cwd(project_context, cmake, current_context, cwd_path)
 end
 
----@param cwd_path vim.api.keyset.create_user_command.command_args|{ args: string }
+---@param cwd_path {args:string}
 function cmake.select_build_dir(cwd_path)
   return Pickers.select_build_dir(project_context, cmake, current_context, cwd_path)
 end
@@ -443,19 +451,19 @@ end
 
 function cmake.register_dap_function()
   -- Debug executable targets
-  ---@param opt cmake.CommandOpts
+  ---@param opt? cmake.RunOpts
   ---@param callback? fun(result: cmake.Result)
   function cmake.debug(opt, callback)
     return Workflow.debug(project_context, cmake, current_context, opt, callback)
   end
 
-  ---@param opt vim.api.keyset.create_user_command.command_args
+  ---@param opt cmake.CommandOpts
   ---@param callback? fun(result: cmake.Result)
   function cmake.quick_debug(opt, callback)
     return Workflow.quick_debug(project_context, cmake, current_context, opt, callback)
   end
 
-  ---@param opt vim.api.keyset.create_user_command.command_args
+  ---@param opt cmake.CommandOpts
   function cmake.debug_current_file(opt)
     return Pickers.debug_current_file(project_context, cmake, current_context, opt)
   end
@@ -496,7 +504,7 @@ function cmake.register_telescope_function()
   if has_telescope then
     telescope.load_extension("cmake_tools")
 
-    ---@param opt vim.api.keyset.create_user_command.command_args
+    ---@param opt cmake.CommandOpts
     function cmake.show_target_files(opt)
       return Pickers.show_target_files(project_context, cmake, current_context, opt)
     end

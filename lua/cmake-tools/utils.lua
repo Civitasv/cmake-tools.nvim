@@ -4,8 +4,8 @@ local Result = require("cmake-tools.result")
 local Types = require("cmake-tools.types")
 local log = require("cmake-tools.log")
 
----@alias executor_conf {name:string, opts:table}
----@alias runner_conf {name:string, opts:table}
+---@alias executor_conf cmake.BackendConfig
+---@alias runner_conf cmake.BackendConfig
 
 local utils = {}
 
@@ -232,9 +232,9 @@ end
 ---Apply wrap_call to a command, prepending the wrapper command and its arguments
 ---@param wrap_call string[]|nil table of wrapper command and its arguments
 ---@param cmd string the original command
----@param args table the original arguments
+---@param args string[] the original arguments
 ---@return string cmd the new command
----@return table args the new arguments
+---@return string[] args the new arguments
 function utils.apply_wrap_call(wrap_call, cmd, args)
   if not wrap_call or #wrap_call == 0 then
     return cmd, args
@@ -252,11 +252,11 @@ end
 ---Run a command using specified executor, this is used by generate, build, clean, install, etc.
 ---@param cmd string the executable to execute
 ---@param env_script string environment setup script
----@param env table environment variables
----@param args table arguments to the executable
+---@param env cmake.Environment environment variables
+---@param args string[] arguments to the executable
 ---@param cwd string the directory to run in
 ---@param runner runner_conf the executor or runner
----@param callback nil|function extra arguments, f.e on_success is a callback to be called when the process finishes
+---@param callback? cmake.Callback
 ---@return nil
 function utils.run(cmd, env_script, env, args, cwd, runner, callback)
   return require("cmake-tools.process").dispatch({
@@ -271,6 +271,13 @@ function utils.run(cmd, env_script, env, args, cwd, runner, callback)
 end
 
 ---Run a CMake command with the selected executor.
+---@param cmd string
+---@param env_script string
+---@param env cmake.Environment
+---@param args string[]
+---@param cwd string
+---@param executor executor_conf
+---@param callback? cmake.Callback
 function utils.execute(cmd, env_script, env, args, cwd, executor, callback)
   return require("cmake-tools.process").dispatch({
     role = "executor",

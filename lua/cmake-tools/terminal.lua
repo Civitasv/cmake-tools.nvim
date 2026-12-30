@@ -16,7 +16,7 @@ local function delete_terminal_buffer(bufnr)
   pcall(vim.api.nvim_buf_delete, bufnr, { force = true })
 end
 
----@class terminal : executor, runner
+---@class terminal : cmake.Backend
 local _terminal = {
   id = nil, -- id for the unified terminal
   id_old = nil, -- Old id to keep track of the buffer
@@ -117,7 +117,7 @@ function _terminal.new_instance(term_name, opts, initial_command)
   _terminal.delete_scratch_buffers()
 
   local new_buffer_idx = _terminal.get_buffer_number_from_name(term_name)
-  return new_buffer_idx
+  return assert(new_buffer_idx, "CMake terminal buffer was not created")
 end
 
 function _terminal.symmetric_difference(list1, list2)
@@ -291,7 +291,7 @@ function _terminal.create_if_not_exists(term_name, opts)
     term_idx = _terminal.new_instance(term_name, opts)
     -- does_terminal_already_exist terminal will be default (false)
   end
-  return terminal_already_exists, term_idx
+  return terminal_already_exists, assert(term_idx)
 end
 
 function _terminal.reposition(opts)
@@ -614,13 +614,13 @@ end
 
 ---
 ---@param cmd string command that will be run in the terminal
----@param env_script any
----@param env any
+---@param env_script string
+---@param env cmake.Environment
 ---@param args string[]
 ---@param cwd string
----@param opts any
----@param on_exit function|nil function to be called on exit the terminal will pass commands exit code as an argument
----@param on_output any !unused here added for the sake of unification
+---@param opts cmake.TerminalOptions
+---@param on_exit cmake.OnExit
+---@param on_output cmake.OnOutput
 function _terminal.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output)
   local function prepare_run(cmd, env, args, cwd)
     -- Escape all special pattern characters

@@ -25,7 +25,7 @@ end
 
 ---@param cmd string
 ---@param env_script? string
----@param env? table<string, any>
+---@param env? cmake.Environment
 ---@param args? string[]
 ---@param cwd string
 ---@return string

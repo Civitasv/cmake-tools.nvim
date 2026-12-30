@@ -1,6 +1,9 @@
 local kits = {}
 
 -- checks if there is a cmake-kits.json file and parses it to a Lua table
+---@param global_kits_path? string
+---@param cwd string
+---@return cmake.Kit[]?
 function kits.parse(global_kits_path, cwd)
   -- helper function to find the config file
   -- returns file path if found, nil otherwise
@@ -35,6 +38,9 @@ function kits.parse(global_kits_path, cwd)
 end
 
 -- returns a list of descriptions of all kits
+---@param global_kits_path? string
+---@param cwd string
+---@return string[]
 function kits.get(global_kits_path, cwd)
   -- start parsing
   local config = kits.parse(global_kits_path, cwd)
@@ -48,6 +54,10 @@ function kits.get(global_kits_path, cwd)
   return res
 end
 
+---@param kit_name? string
+---@param cwd string
+---@param global_kits_path? string
+---@return cmake.Kit?
 function kits.get_by_name(kit_name, cwd, global_kits_path)
   local config = kits.parse(global_kits_path, cwd)
   if config then

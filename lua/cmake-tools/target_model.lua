@@ -18,6 +18,9 @@ function M.resolve_path(root, path)
   return Path:new(root) / value
 end
 
+---@param config Config
+---@param opt {has_all:boolean,only_executable:boolean,query_sources?:boolean}
+---@return cmake.Result
 function M.list(config, opt)
   local targets, display_targets, paths, abs_paths = {}, {}, {}, {}
   local sources = {}
@@ -30,8 +33,9 @@ function M.list(config, opt)
     return codemodel_targets
   end
 
-  codemodel_targets = codemodel_targets.data
-  for _, target in ipairs(codemodel_targets) do
+  local references = codemodel_targets.data
+  ---@cast references cmake.TargetReference[]
+  for _, target in ipairs(references) do
     local target_info = config:get_code_model_target_info(target)
     if not target_info then
       return M.invalid_reply()
@@ -120,8 +124,9 @@ function M.info(config)
 
   local result = {}
 
-  codemodel_targets = codemodel_targets.data
-  for _, target in ipairs(codemodel_targets) do
+  local references = codemodel_targets.data
+  ---@cast references cmake.TargetReference[]
+  for _, target in ipairs(references) do
     local target_info = config:get_code_model_target_info(target)
     if not target_info then
       return {}, M.invalid_reply()

@@ -39,7 +39,7 @@
 ---@field hidden boolean?
 ---@field inherits string|string[]?
 ---@field condition CMakeCondition?
----@field vendor table?
+---@field vendor table<string,cmake.Value>?
 ---@field displayName string?
 ---@field description string?
 ---@field generator string?

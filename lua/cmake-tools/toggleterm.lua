@@ -1,7 +1,7 @@
 local log = require("cmake-tools.log")
 local shell = require("cmake-tools.shell")
 
----@class _toggleterm : executor, runner
+---@class _toggleterm : cmake.Backend
 local _toggleterm = {
   chan_id = nil,
   term = nil,

@@ -1,7 +1,7 @@
 local osys = require("cmake-tools.osys")
 local shell = require("cmake-tools.shell")
 
----@class vimux : executor, runner
+---@class vimux : cmake.Backend
 local _vimux = {
   id = nil,
 }

@@ -200,4 +200,19 @@ describe("editor autocmd ownership", function()
     }, config:targets_for_source(source))
     assert.same({}, config:targets_for_source(config.cwd .. "/other.cpp"))
   end)
+
+  it("keeps functional clangd transports and initializes ccls options", function()
+    local cmake = require("cmake-tools")
+    cmake.setup({ cmake_regenerate_on_save = false })
+    local transport = function() end
+    local clangd = { cmd = transport }
+    cmake.clangd_on_new_config(clangd)
+    assert.equals(transport, clangd.cmd)
+    local ccls = {}
+    cmake.ccls_on_new_config(ccls)
+    assert.equals(
+      cmake.get_config():build_directory_path(),
+      ccls.init_options.compilationDatabaseDirectory
+    )
+  end)
 end)

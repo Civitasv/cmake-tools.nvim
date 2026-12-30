@@ -1,5 +1,10 @@
 local osys = require("cmake-tools.osys")
 ---@class Const
+---@field cmake_kits_path? string
+---@field lsp_type? "clangd"|"ccls"
+---@field cmake_build_directory cmake.Directory
+---@field cmake_executor cmake.BackendConfig
+---@field cmake_runner cmake.BackendConfig
 local const = {
   cmake_command = "cmake", -- this is used to specify cmake command path
   ctest_command = "ctest", -- this is used to specify ctest command path
@@ -150,7 +155,7 @@ local const_mt = {}
 const_mt.__index = const_mt
 
 --- Setup const with user-provided values
----@param values? Const user configuration overrides
+---@param values? cmake.SetupOptions user configuration overrides
 function const_mt.setup(values)
   local merged = vim.tbl_deep_extend("force", vim.deepcopy(defaults), values or {})
   const.cmake_kits_path = nil

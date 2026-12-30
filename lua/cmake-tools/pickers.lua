@@ -20,8 +20,8 @@ local function default_generate_callback(api)
 end
 
 ---@param context cmake.ProjectContext
----@param api table
----@param current_context fun(): cmake.ProjectContext
+---@param api cmake.Api
+---@param current_context cmake.CurrentContext
 ---@param callback? fun(result: cmake.Result)
 function M.select_build_type(context, api, current_context, callback)
   callback = type(callback) == "function" and callback or default_generate_callback(api)
@@ -66,8 +66,8 @@ function M.select_build_type(context, api, current_context, callback)
 end
 
 ---@param context cmake.ProjectContext
----@param api table
----@param current_context fun(): cmake.ProjectContext
+---@param api cmake.Api
+---@param current_context cmake.CurrentContext
 ---@param callback? fun(result: cmake.Result)
 function M.select_kit(context, api, current_context, callback)
   callback = type(callback) == "function" and callback or default_generate_callback(api)
@@ -113,8 +113,8 @@ function M.select_kit(context, api, current_context, callback)
 end
 
 ---@param context cmake.ProjectContext
----@param api table
----@param current_context fun(): cmake.ProjectContext
+---@param api cmake.Api
+---@param current_context cmake.CurrentContext
 ---@param callback? fun(result: cmake.Result)
 function M.select_configure_preset(context, api, current_context, callback)
   callback = type(callback) == "function" and callback or default_generate_callback(api)
@@ -164,8 +164,8 @@ function M.select_configure_preset(context, api, current_context, callback)
 end
 
 ---@param context cmake.ProjectContext
----@param api table
----@param current_context fun(): cmake.ProjectContext
+---@param api cmake.Api
+---@param current_context cmake.CurrentContext
 ---@param callback? fun(result: cmake.Result)
 function M.select_test_preset(context, api, current_context, callback)
   callback = type(callback) == "function" and callback or default_generate_callback(api)
@@ -214,8 +214,8 @@ function M.select_test_preset(context, api, current_context, callback)
 end
 
 ---@param context cmake.ProjectContext
----@param api table
----@param current_context fun(): cmake.ProjectContext
+---@param api cmake.Api
+---@param current_context cmake.CurrentContext
 ---@param callback? fun(result: cmake.Result)
 function M.select_build_preset(context, api, current_context, callback)
   callback = type(callback) == "function" and callback or default_generate_callback(api)
@@ -283,8 +283,8 @@ function M.select_build_preset(context, api, current_context, callback)
 end
 
 ---@param context cmake.ProjectContext
----@param api table
----@param current_context fun(): cmake.ProjectContext
+---@param api cmake.Api
+---@param current_context cmake.CurrentContext
 ---@param regenerate boolean
 ---@param callback? fun(result: cmake.Result)
 ---@param building boolean
@@ -344,8 +344,8 @@ local function select_target(context, api, current_context, regenerate, callback
 end
 
 ---@param context cmake.ProjectContext
----@param api table
----@param current_context fun(): cmake.ProjectContext
+---@param api cmake.Api
+---@param current_context cmake.CurrentContext
 ---@param regenerate boolean
 ---@param callback? fun(result: cmake.Result)
 function M.select_build_target(context, api, current_context, regenerate, callback)
@@ -353,8 +353,8 @@ function M.select_build_target(context, api, current_context, regenerate, callba
 end
 
 ---@param context cmake.ProjectContext
----@param api table
----@param current_context fun(): cmake.ProjectContext
+---@param api cmake.Api
+---@param current_context cmake.CurrentContext
 ---@param regenerate boolean
 ---@param callback? fun(result: cmake.Result)
 function M.select_launch_target(context, api, current_context, regenerate, callback)
@@ -362,8 +362,8 @@ function M.select_launch_target(context, api, current_context, regenerate, callb
 end
 
 ---@param context cmake.ProjectContext
----@param api table
----@param current_context fun(): cmake.ProjectContext
+---@param api cmake.Api
+---@param current_context cmake.CurrentContext
 ---@param callback? fun(result: cmake.Result)
 function M.get_cmake_launch_targets(context, api, current_context, callback)
   local config = context.config
@@ -386,9 +386,9 @@ function M.get_cmake_launch_targets(context, api, current_context, callback)
 end
 
 ---@param context cmake.ProjectContext
----@param api table
----@param current_context fun(): cmake.ProjectContext
----@param cwd_path vim.api.keyset.create_user_command.command_args
+---@param api cmake.Api
+---@param current_context cmake.CurrentContext
+---@param cwd_path {args:string}
 function M.select_cwd(context, api, current_context, cwd_path)
   local config = context.config
   if cwd_path.args == "" then
@@ -422,9 +422,9 @@ function M.select_cwd(context, api, current_context, cwd_path)
 end
 
 ---@param context cmake.ProjectContext
----@param api table
----@param current_context fun(): cmake.ProjectContext
----@param cwd_path vim.api.keyset.create_user_command.command_args|{ args: string }
+---@param api cmake.Api
+---@param current_context cmake.CurrentContext
+---@param cwd_path {args:string}
 function M.select_build_dir(context, api, current_context, cwd_path)
   local config = context.config
   if cwd_path.args == "" then
@@ -465,8 +465,8 @@ local function collect_current_file_targets(all_targets, file)
 end
 
 ---@param context cmake.ProjectContext
----@param api table
----@param current_context fun(): cmake.ProjectContext
+---@param api cmake.Api
+---@param current_context cmake.CurrentContext
 ---@param opt cmake.RunOpts
 function M.run_current_file(context, api, current_context, opt)
   local config = context.config
@@ -502,9 +502,9 @@ function M.run_current_file(context, api, current_context, opt)
 end
 
 ---@param context cmake.ProjectContext
----@param api table
----@param current_context fun(): cmake.ProjectContext
----@param opt vim.api.keyset.create_user_command.command_args
+---@param api cmake.Api
+---@param current_context cmake.CurrentContext
+---@param opt cmake.CommandOpts
 function M.build_current_file(context, api, current_context, opt)
   local config = context.config
   local file = vim.fn.expand("%:p")
@@ -534,9 +534,9 @@ function M.build_current_file(context, api, current_context, opt)
 end
 
 ---@param context cmake.ProjectContext
----@param api table
----@param current_context fun(): cmake.ProjectContext
----@param opt vim.api.keyset.create_user_command.command_args
+---@param api cmake.Api
+---@param current_context cmake.CurrentContext
+---@param opt cmake.CommandOpts
 function M.debug_current_file(context, api, current_context, opt)
   local config = context.config
   local file = vim.fn.expand("%:p")
@@ -566,9 +566,9 @@ function M.debug_current_file(context, api, current_context, opt)
 end
 
 ---@param context cmake.ProjectContext
----@param api table
----@param current_context fun(): cmake.ProjectContext
----@param opt vim.api.keyset.create_user_command.command_args
+---@param api cmake.Api
+---@param current_context cmake.CurrentContext
+---@param opt cmake.CommandOpts
 function M.show_target_files(context, api, current_context, opt)
   local config = context.config
   if opt.fargs[1] == nil then

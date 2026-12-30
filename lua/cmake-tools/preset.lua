@@ -326,12 +326,14 @@ function Preset:new(cwd, obj, get_preset)
   -- We have to resolve the environment first as the condition might depend on envVars
   resolveConditions(instance)
 
+  ---@cast instance ConfigurePreset
   return instance
 end
 
 ---@return string
 function Preset:get_build_type()
-  return self.cacheVariables and self.cacheVariables.CMAKE_BUILD_TYPE or "Debug"
+  local name = self.cacheVariables and self.cacheVariables.CMAKE_BUILD_TYPE
+  return type(name) == "string" and name or "Debug"
 end
 
 ---@return string[]|nil

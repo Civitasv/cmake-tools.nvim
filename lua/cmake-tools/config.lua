@@ -9,7 +9,7 @@ local Presets = require("cmake-tools.presets")
 local kits = require("cmake-tools.kits")
 
 ---@class Config.BaseSettings
----@field env table
+---@field env cmake.Environment
 ---@field build_dir string
 ---@field working_dir string
 ---@field use_preset boolean
@@ -19,11 +19,12 @@ local kits = require("cmake-tools.kits")
 ---@field ctest_show_labels boolean
 
 ---@class Config
----@field build_directory Path?
----@field query_directory Path?
----@field reply_directory Path?
+---@field cmake_kits_path? string
+---@field build_directory Path
+---@field query_directory Path
+---@field reply_directory Path
 ---@field build_type string?
----@field variant table?
+---@field variant? table<string,string>
 ---@field build_target string|string[]|nil
 ---@field launch_target string?
 ---@field kit string?
@@ -32,9 +33,9 @@ local kits = require("cmake-tools.kits")
 ---@field test_preset string?
 ---@field selected_test string?
 ---@field base_settings Config.BaseSettings
----@field target_settings table
----@field executor table?
----@field runner table?
+---@field target_settings table<string,cmake.TargetSettings>
+---@field executor cmake.BackendConfig
+---@field runner cmake.BackendConfig
 ---@field env_script string
 ---@field cwd string
 local Config = {}
@@ -83,7 +84,7 @@ end
 
 ---@return boolean
 function Config:has_build_directory()
-  return self.build_directory and self.build_directory:exists()
+  return self.build_directory:exists()
 end
 
 ---The reason for storing no expand build directory is to make cwd selecting easier
@@ -92,8 +93,8 @@ function Config:no_expand_build_directory_path()
   return self.base_settings.build_dir
 end
 
----@param build_dir string|function string or a function returning string containing path to the build dir
----@param no_expand_build_dir? string|function when nil, the stored no-expand build dir is left untouched
+---@param build_dir cmake.Directory string or a function returning string containing path to the build dir
+---@param no_expand_build_dir? cmake.Directory when nil, the stored no-expand build dir is left untouched
 function Config:update_build_dir(build_dir, no_expand_build_dir)
   if type(build_dir) == "function" then
     build_dir = build_dir()
@@ -131,7 +132,7 @@ function Config:update_build_dir(build_dir, no_expand_build_dir)
 end
 
 ---Prepare build directory with macro expansion
----@param kit_list table all the kits
+---@param kit_list? cmake.Kit[]
 ---@return string
 function Config:prepare_build_directory(kit_list)
   -- macro expansion:
@@ -209,8 +210,8 @@ function Config:get_codemodel_targets()
   return FileAPI.get_codemodel_targets(self.reply_directory, self.build_type)
 end
 
----@param codemodel_target table
----@return table?
+---@param codemodel_target cmake.TargetReference
+---@return cmake.Target?
 function Config:get_code_model_target_info(codemodel_target)
   return FileAPI.get_target_info(self.reply_directory, codemodel_target)
 end
@@ -233,9 +234,9 @@ function Config:check_launch_target()
   if codemodel_targets.code ~= Types.SUCCESS then
     return codemodel_targets
   end
-  codemodel_targets = codemodel_targets.data
-
-  for _, target in ipairs(codemodel_targets) do
+  local references = codemodel_targets.data
+  ---@cast references cmake.TargetReference[]
+  for _, target in ipairs(references) do
     if self.launch_target == target["name"] then
       local target_info = self:get_code_model_target_info(target)
       if not target_info then
@@ -257,18 +258,14 @@ function Config:check_launch_target()
   )
 end
 
----@param target_info table
+---@param target_info? cmake.Target
 ---@return cmake.Result
 function Config:get_launch_target_from_info(target_info)
   local artifact = target_info and target_info.artifacts and target_info.artifacts[1]
   if not artifact then
     return Result:new(Types.NOT_EXECUTABLE, nil, "Target has no executable artifact")
   end
-  local target_path = artifact.path
-  if require("cmake-tools.osys").iswin32 then
-    target_path = target_path:gsub("/", "\\")
-  end
-  target_path = TargetModel.resolve_path(self.build_directory, target_path)
+  local target_path = TargetModel.resolve_path(self.build_directory, artifact.path)
 
   if not target_path:is_file() then
     return Result:new(
@@ -289,6 +286,7 @@ function Config:get_launch_target()
     return check_result
   end
   local target_info = check_result.data
+  ---@cast target_info cmake.Target
 
   return self:get_launch_target_from_info(target_info)
 end
@@ -313,9 +311,9 @@ function Config:check_build_target()
   if codemodel_targets.code ~= Types.SUCCESS then
     return codemodel_targets
   end
-  codemodel_targets = codemodel_targets.data
-
-  for _, target in ipairs(codemodel_targets) do
+  local references = codemodel_targets.data
+  ---@cast references cmake.TargetReference[]
+  for _, target in ipairs(references) do
     if target_name == target["name"] then
       local target_info = self:get_code_model_target_info(target)
       if not target_info then
@@ -341,6 +339,7 @@ function Config:get_build_target()
     return check_result
   end
   local target_info = check_result.data
+  ---@cast target_info cmake.Target
   local artifact = target_info.artifacts and target_info.artifacts[1]
   if not artifact then
     return Result:new(Types.NOT_A_BUILD_TARGET, nil, "Target has no artifact")
@@ -416,7 +415,7 @@ function Config:update_targets()
 end
 
 ---@param path string?
----@return table[]
+---@return {name:string,type:string}[]
 function Config:targets_for_source(path)
   self:build_targets_with_sources()
   if type(path) ~= "string" or not self._virtual_targets_by_path then

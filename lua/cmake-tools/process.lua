@@ -8,10 +8,15 @@ local M = {}
 -- Track ownership by adapter identity, not its user-facing name or role.
 local active = {}
 
+---@param backend cmake.Backend
+---@return boolean
 function M.is_active(backend)
   return active[backend] ~= nil
 end
 
+---@param backend cmake.Backend
+---@param role "runner"|"executor"
+---@param opts cmake.BackendOptions
 function M.stop(backend, role, opts)
   local owner = active[backend]
   if owner and owner.role ~= role then
@@ -44,16 +49,16 @@ end
 ---@field role "runner"|"executor"
 ---@field cmd string
 ---@field env_script string
----@field env table
+---@field env cmake.Environment
 ---@field args string[]
 ---@field cwd string
----@field backend table
+---@field backend cmake.BackendConfig
 
 ---Dispatch through the existing backend protocol.
 ---Keep notifications, scratch output and public Result semantics identical.
 ---@param spec cmake.ProcessSpec
----@param get_backend function
----@param save_buffers function
+---@param get_backend fun(name:string):cmake.Backend
+---@param save_buffers fun()
 ---@param callback? fun(result: cmake.Result)
 function M.dispatch(spec, get_backend, save_buffers, callback)
   local backend

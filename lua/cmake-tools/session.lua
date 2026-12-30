@@ -243,9 +243,9 @@ function session.setup(const)
 end
 
 --- Build a table containing only the fields that differ from the defaults
----@param current table
----@param default table
----@return table|nil dirty only modified fields, or nil if none
+---@param current Config.BaseSettings
+---@param default Config.BaseSettings
+---@return Config.BaseSettings? dirty only modified fields, or nil if none
 local function get_dirty_fields(current, default)
   local dirty = {}
   for key, current_value in pairs(current) do

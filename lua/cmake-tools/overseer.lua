@@ -1,6 +1,6 @@
 local log = require("cmake-tools.log")
 
----@class _overseer : executor, runner
+---@class _overseer : cmake.Backend
 local _overseer = {
   job = nil,
 }

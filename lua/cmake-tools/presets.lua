@@ -92,6 +92,8 @@ local function decode(file, visited)
   return data
 end
 
+---@alias cmake.PresetFilter {include_hidden?:boolean,include_disabled?:boolean}
+
 ---@class Presets
 ---@field configurePresets ConfigurePreset[]
 ---@field buildPresets BuildPreset[]
@@ -192,19 +194,19 @@ local function get_preset_names(presets, opts)
   return options
 end
 
----@param opts table?
+---@param opts cmake.PresetFilter?
 ---@return string[]
 function Presets:get_configure_preset_names(opts)
   return get_preset_names(self.configurePresets, opts)
 end
 
----@param opts table?
+---@param opts cmake.PresetFilter?
 ---@return string[]
 function Presets:get_test_preset_names(opts)
   return get_preset_names(self.testPresets, opts)
 end
 
----@param opts table
+---@param opts cmake.PresetFilter
 ---@return string[]
 function Presets:get_build_preset_names(opts)
   local presets = get_preset_names(self.buildPresets, opts)
@@ -245,21 +247,21 @@ local function get_preset(name, tbl, opts)
 end
 
 ---@param name string
----@param opts table?
+---@param opts cmake.PresetFilter?
 ---@return ConfigurePreset?
 function Presets:get_configure_preset(name, opts)
   return get_preset(name, self.configurePresets, opts)
 end
 
 ---@param name string
----@param opts table?
+---@param opts cmake.PresetFilter?
 ---@return TestPreset?
 function Presets:get_test_preset(name, opts)
   return get_preset(name, self.testPresets, opts)
 end
 
 ---@param name string
----@param opts table?
+---@param opts cmake.PresetFilter?
 ---@return BuildPreset?
 function Presets:get_build_preset(name, opts)
   return get_preset(name, self.buildPresets, { include_hidden = true, include_disabled = true })

@@ -226,4 +226,18 @@ describe("File API boundaries", function()
     assert.equals(1, #config:targets_for_source(config.cwd .. "/Foo.c"))
     assert.equals(vim.fn.has("win32"), #config:targets_for_source(config.cwd .. "/foo.c"))
   end)
+
+  it("reports invalid target references and artifacts without indexing scalars", function()
+    config.launch_target = "app"
+    config.build_target = { "app" }
+    reply("codemodel-v2-base.json", { configurations = { { targets = { 1 } } } })
+    assert.equals(Types.CANNOT_FIND_CODEMODEL_FILE, config:get_launch_target().code)
+    reply(
+      "codemodel-v2-base.json",
+      { configurations = { { targets = { { name = "app", jsonFile = "target.json" } } } } }
+    )
+    reply("target.json", { name = "app", type = "EXECUTABLE", artifacts = { 1 } })
+    assert.equals(Types.CANNOT_FIND_CODEMODEL_FILE, config:get_build_target().code)
+    assert.equals(Types.CANNOT_FIND_CODEMODEL_FILE, config:get_launch_target().code)
+  end)
 end)
