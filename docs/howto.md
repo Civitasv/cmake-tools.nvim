@@ -705,3 +705,60 @@ Typical workflow:
 2. Run tests in the current file with `:Neotest run file` (or other `neotest` commands). You do not need to manually symlink `CTestTestfile.cmake`, as `neotest-ctest` detects it automatically up to two levels deep.
 
 For installation, configuration options, and suggested keybindings, see the [neotest-ctest](https://github.com/orjangj/neotest-ctest) README.
+
+---
+
+## Customizing CMakeQuickStart templates
+
+By default, `:CMakeQuickStart` renders the built-in `etlua` templates bundled under `lua/cmake-tools/quickstart/templates/`. To customize them without modifying the plugin directory, set `cmake_quickstart_template_dir` in `setup()`:
+
+```lua
+require("cmake-tools").setup({
+  cmake_quickstart_template_dir = "~/.config/nvim/cmake-templates",
+})
+```
+
+Templates are resolved **per file** using the same `<type>/<language>/<template>.etlua` layout as the built-in templates:
+
+```text
+<cmake_quickstart_template_dir>/
+├── exec/
+│   ├── c/
+│   │   ├── CMakeLists.txt.etlua
+│   │   └── main.etlua
+│   └── cpp/
+│       ├── CMakeLists.txt.etlua
+│       └── main.etlua
+└── lib/
+    ├── c/
+    │   ├── CMakeLists.txt.etlua
+    │   └── main.etlua
+    └── cpp/
+        ├── CMakeLists.txt.etlua
+        └── main.etlua
+```
+
+- You only need to place the template files you want to override. For example, creating only `<cmake_quickstart_template_dir>/exec/cpp/CMakeLists.txt.etlua` overrides `CMakeLists.txt` for C++ executables while `main.cpp` automatically falls back to the built-in `main.etlua`.
+- Leading `~` and platform path separators are normalized automatically.
+- If `cmake_quickstart_template_dir` is `nil`, empty, or points to a directory that does not exist, `:CMakeQuickStart` smoothly falls back to the built-in templates without errors.
+
+Available `etlua` template variables:
+
+- `project_name` — the project name entered at the prompt
+- `project_version` — default project version (`"0.0.1"`)
+- `type` — `"exec"` or `"lib"`
+- `language` — `"c"` or `"cpp"`
+
+Example `<cmake_quickstart_template_dir>/exec/cpp/CMakeLists.txt.etlua`:
+
+```cmake
+cmake_minimum_required(VERSION 3.20)
+
+project(<%= project_name %> VERSION <%= project_version %> LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+add_executable(${PROJECT_NAME} main.cpp)
+```

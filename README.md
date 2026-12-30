@@ -53,6 +53,7 @@ require("cmake-tools").setup {
     target = vim.loop.cwd, -- path or function returning path to directory, this is used only if action == "soft_link" or action == "copy"
   },
   cmake_kits_path = nil, -- this is used to specify global cmake kits path, see CMakeKits for detailed usage
+  cmake_quickstart_template_dir = nil, -- optional directory with custom QuickStart templates, see docs/howto.md
   cmake_variants_message = {
     short = { show = true }, -- whether to show short message
     long = { show = true, max_length = 40 }, -- whether to show long message
