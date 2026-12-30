@@ -1,4 +1,4 @@
----@alias cmake.ResultData Path|string|boolean|string[]|cmake.Target|cmake.TargetReference[]|cmake.TargetList|{path:string,isCMake?:boolean,isGenerated?:boolean}[]
+---@alias cmake.ResultData Path|string|boolean|string[]|cmake.Kit[]|cmake.Target|cmake.TargetReference[]|cmake.TargetList|{path:string,isCMake?:boolean,isGenerated?:boolean}[]
 
 ---@class cmake.Result
 ---@field code number
