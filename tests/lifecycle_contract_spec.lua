@@ -322,4 +322,24 @@ describe("project lifecycle and user settings", function()
     session.save(cfg.cwd, cfg)
     assert.same({ "app" }, session.load(cfg.cwd).build_target)
   end)
+
+  it("does not write an empty session on exit or cd from a non-CMake directory", function()
+    local session = require("cmake-tools.session")
+    local empty = dir .. "/empty"
+    vim.fn.mkdir(empty, "p")
+    vim.cmd.cd(vim.fn.fnameescape(empty))
+    cmake.setup({
+      cmake_regenerate_on_save = false,
+      cmake_virtual_text_support = false,
+    })
+    local session_dir = vim.fn.stdpath("data") .. "/cmake_tools_nvim/"
+    local before = vim.fn.glob(session_dir .. "*", false, true)
+    vim.api.nvim_exec_autocmds("VimLeavePre", { group = "cmaketools" })
+    assert.same(before, vim.fn.glob(session_dir .. "*", false, true))
+    assert.same({}, session.load(empty))
+
+    vim.cmd.cd(vim.fn.fnameescape(dir .. "/b"))
+    assert.same(before, vim.fn.glob(session_dir .. "*", false, true))
+    assert.same({}, session.load(empty))
+  end)
 end)

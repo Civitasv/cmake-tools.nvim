@@ -175,6 +175,14 @@ local function validate(data)
 end
 
 ---@param cwd string neovim working directory (used as cache key)
+---@return boolean
+function session.exists(cwd)
+  return utils.file_exists(get_current_path(cwd))
+    or utils.file_exists(get_current_path(cwd, ".lua"))
+    or utils.file_exists(get_legacy_path(cwd))
+end
+
+---@param cwd string neovim working directory (used as cache key)
 ---@return SerializedConfig raw session data, or empty table if none exists
 function session.load(cwd)
   init_cache()

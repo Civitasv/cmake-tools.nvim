@@ -5,6 +5,7 @@ local Presets = require("cmake-tools.presets")
 local file_picker = require("cmake-tools.file_picker")
 local hints = require("cmake-tools.hints")
 local scratch = require("cmake-tools.scratch")
+local session = require("cmake-tools.session")
 
 local M = {}
 local regenerate_id
@@ -241,7 +242,10 @@ function M.register_autocmd(current_context, api)
   vim.api.nvim_create_autocmd("VimLeavePre", {
     group = group,
     callback = function()
-      current_context():save()
+      local context = current_context()
+      if api.is_cmake_project() or session.exists(context.editor_cwd) then
+        context:save()
+      end
     end,
   })
 

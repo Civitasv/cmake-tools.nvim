@@ -1,7 +1,9 @@
 -- Own the editor working directory and its associated Config/session.
 -- Explicit source directory selection remains on Config for v1 compatibility.
 local Config = require("cmake-tools.config")
+local Types = require("cmake-tools.types")
 local session = require("cmake-tools.session")
+local utils = require("cmake-tools.utils")
 
 ---@class cmake.ProjectContext
 ---@field settings Const
@@ -42,7 +44,12 @@ function Project:switch(editor_cwd)
     return false
   end
 
-  self:save()
+  if
+    utils.get_cmake_configuration(self.config.cwd).code == Types.SUCCESS
+    or session.exists(self.editor_cwd)
+  then
+    self:save()
+  end
   self:invalidate()
   self.editor_cwd = editor_cwd
   self.config = session.update(Config:new(self.settings), session.load(editor_cwd))
