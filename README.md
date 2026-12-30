@@ -182,7 +182,7 @@ Generally, the default is enough.
 6. [cmake kits](./docs/cmake_kits.md)
 7. [cmake variants](./docs/cmake_variants.md)
 8. [sessions](./docs/sessions.md)
-9. [how to](./docs/howto.md)
+9. [how to](./docs/howto.md) (including integrations such as [neotest-ctest](./docs/howto.md#neotest-neotest-ctest))
 
 ## :muscle: Contribute
 
