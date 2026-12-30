@@ -12,6 +12,9 @@ local function delete_terminal_buffer(bufnr)
   end)
   if ok and type(chan) == "number" and chan > 0 then
     pcall(vim.fn.jobstop, chan)
+    -- Drain the PTY close event before wiping the buffer. With input still
+    -- queued, deleting it first can leave Neovim looping in term_delayed_free.
+    pcall(vim.fn.jobwait, { chan }, 1000)
   end
   pcall(vim.api.nvim_buf_delete, bufnr, { force = true })
 end
@@ -868,6 +871,10 @@ function _terminal.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output
     end
   end
   task.stop = function()
+    if task.stopping then
+      return
+    end
+    task.stopping = true
     if vim.api.nvim_buf_is_valid(buffer_idx) then
       local pid = vim.b[buffer_idx].terminal_job_pid
       local children = pid and vim.api.nvim_get_proc_children(pid) or {}
@@ -884,7 +891,7 @@ function _terminal.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output
   end
 
   local function poll()
-    if active ~= task then
+    if active ~= task or task.stopping then
       return
     end
     if not utils.file_exists(get_lock_file_path()) then

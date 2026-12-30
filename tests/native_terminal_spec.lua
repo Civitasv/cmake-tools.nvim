@@ -22,7 +22,7 @@ describe("native terminal execution", function()
       end)
       if ok and type(chan) == "number" and chan > 0 then
         pcall(vim.fn.jobstop, chan)
-        vim.wait(20)
+        vim.fn.jobwait({ chan }, 1000)
       end
       vim.api.nvim_buf_delete(terminal.id, { force = true })
     end
@@ -133,7 +133,7 @@ describe("native terminal execution", function()
     local chan = vim.bo[terminal.id].channel
     if type(chan) == "number" and chan > 0 then
       pcall(vim.fn.jobstop, chan)
-      vim.wait(20)
+      vim.fn.jobwait({ chan }, 1000)
     end
     vim.api.nvim_buf_delete(terminal.id, { force = true })
     assert.is_true(vim.wait(5000, function()
@@ -178,8 +178,22 @@ describe("native terminal execution", function()
     end
     opts.do_not_add_newline = true
     terminal.run("cmake", "", {}, { "-E", "false" }, dir, opts, done)
+    local pending = terminal.id
+    local channel = vim.bo[pending].channel
+    local closed = false
+    vim.api.nvim_create_autocmd("TermClose", {
+      buffer = pending,
+      once = true,
+      callback = function()
+        closed = true
+        terminal.stop(opts) -- a TermClose hook can re-enter cancellation
+      end,
+    })
     terminal.stop(opts)
     terminal.stop(opts)
+    assert.is_true(closed)
+    assert.is_false(vim.api.nvim_buf_is_valid(pending))
+    assert.not_equals(-1, vim.fn.jobwait({ channel }, 0)[1])
     assert.equals(1, #results)
     assert.not_equals(0, results[1])
     opts.do_not_add_newline = false
