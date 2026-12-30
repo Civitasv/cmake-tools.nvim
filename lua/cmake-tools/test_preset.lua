@@ -1,4 +1,5 @@
 ---@class TestPreset: CMakeTestPreset
+---@field valid boolean
 local TestPreset = {}
 TestPreset.__index = TestPreset
 
