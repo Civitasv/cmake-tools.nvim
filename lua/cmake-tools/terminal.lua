@@ -58,11 +58,6 @@ function _terminal.has_active_job(opts)
       _terminal.id = nil
       return false
     end
-    if active and active.buffer == _terminal.id and active.started_lock then
-      if vim.fn.getfsize(active.lock_file) <= 0 then
-        return false
-      end
-    end
     local main_pid = vim.api.nvim_buf_get_var(_terminal.id, "terminal_job_pid")
     local child_procs = vim.api.nvim_get_proc_children(main_pid)
 
@@ -606,7 +601,6 @@ local function wrap_posix_command(body)
     .. posix_shell_quote(dir)
     .. ';__f(){ trap "" INT;echo $1 >"$__d/exit_code"&&\\rm -f "$__d/.lock";};'
     .. "trap '__f $?' EXIT;trap '__f 130;trap - EXIT;exit 130' INT;"
-    .. 'echo 1 >"$__d/.lock";'
     .. body
     .. ")"
 end
@@ -933,7 +927,6 @@ function _terminal.run(cmd, env_script, env, args, cwd, opts, on_exit, on_output
     lock_file = lock_file,
     exit_code_file = exit_code_file,
     pending_file = pending_file,
-    started_lock = use_posix_subshell(),
     windows_wrapper = windows_wrapper,
   }
   active = task
