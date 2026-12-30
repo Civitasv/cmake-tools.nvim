@@ -1,6 +1,8 @@
+---@alias cmake.ResultData Path|string|boolean|string[]|cmake.Target|cmake.TargetReference[]|cmake.TargetList|{path:string,isCMake?:boolean,isGenerated?:boolean}[]
+
 ---@class cmake.Result
 ---@field code number
----@field data any
+---@field data? cmake.ResultData
 ---@field message string?
 local Result = {
   code = 0,
@@ -8,6 +10,9 @@ local Result = {
   message = "",
 }
 
+---@param code integer
+---@param data? cmake.ResultData
+---@param message? string
 ---@return cmake.Result
 function Result:new(code, data, message)
   local obj = {}
@@ -19,10 +24,14 @@ function Result:new(code, data, message)
   return obj
 end
 
+---@param code integer
+---@param message string
+---@return cmake.Result
 function Result:new_error(code, message)
   return self:new(code, nil, message)
 end
 
+---@return boolean
 function Result:is_ok()
   return self.code == 0
 end

@@ -23,6 +23,7 @@ return {
   use_preset = true,
   generate_options = {},
   build_options = {},
+  ctest_extra_args = {},
 }
 ```
 
@@ -161,4 +162,17 @@ Specify the build options for cmake project.
 | Command               | Supported          | Details                 |
 |--------------         | --------------     |  --------------         |
 | `CMakeSettings`       | :white_check_mark: | Defines the build options for all targets. |
+| `CMakeTargetSettings` | :x: | |
+
+### `ctest_extra_args`
+
+Specify default extra arguments passed to `ctest` on every `CMakeRunTest` invocation (placed before any command-line arguments passed to `CMakeRunTest`).
+
+```lua
+  ctest_extra_args = { "--output-on-failure" }
+```
+
+| Command               | Supported          | Details                 |
+|--------------         | --------------     |  --------------         |
+| `CMakeSettings`       | :white_check_mark: | Defines default extra arguments passed to `ctest`. |
 | `CMakeTargetSettings` | :x: | |

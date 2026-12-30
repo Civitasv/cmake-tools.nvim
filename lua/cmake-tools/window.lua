@@ -1,18 +1,22 @@
-local popup = require("plenary.popup")
-
 local function create_window(title)
-  local width = 80
-  local height = 20
-  local borderchars = { "─", "│", "─", "│", "╭", "╮", "╯", "╰" }
+  local max_width = math.max(20, vim.o.columns - 4)
+  local max_height = math.max(5, vim.o.lines - 4)
+  local width = math.min(80, max_width)
+  local height = math.min(20, max_height)
+  local row = math.max(0, math.floor((vim.o.lines - height) / 2) - 1)
+  local col = math.max(0, math.floor((vim.o.columns - width) / 2))
   local bufnr = vim.api.nvim_create_buf(false, false)
 
-  local win_id, _ = popup.create(bufnr, {
+  local win_id = vim.api.nvim_open_win(bufnr, true, {
+    relative = "editor",
+    width = width,
+    height = height,
+    row = row,
+    col = col,
+    style = "minimal",
+    border = "rounded",
     title = title,
-    line = math.floor(((vim.o.lines - height) / 2) - 1),
-    col = math.floor((vim.o.columns - width) / 2),
-    minwidth = width,
-    minheight = height,
-    borderchars = borderchars,
+    title_pos = "center",
   })
 
   return {
@@ -77,12 +81,12 @@ function M.open()
   M.win_id = win_info.win_id
   M.bufh = win_info.bufnr
 
-  vim.api.nvim_win_set_option(M.win_id, "number", true)
+  vim.wo[M.win_id].number = true
   vim.api.nvim_buf_set_name(M.bufh, "cmake-tools.env-config")
   vim.api.nvim_buf_set_lines(M.bufh, 0, #M.content, false, M.content)
-  vim.api.nvim_buf_set_option(M.bufh, "filetype", "lua")
-  vim.api.nvim_buf_set_option(M.bufh, "buftype", "acwrite")
-  vim.api.nvim_buf_set_option(M.bufh, "bufhidden", "delete")
+  vim.bo[M.bufh].filetype = "lua"
+  vim.bo[M.bufh].buftype = "acwrite"
+  vim.bo[M.bufh].bufhidden = "delete"
 
   vim.keymap.set("n", "q", function()
     M.toggle_window()
@@ -92,29 +96,26 @@ function M.open()
     M.toggle_window()
   end, { silent = true, buffer = M.bufh })
 
-  vim.api.nvim_create_autocmd("BufWriteCmd", {
-    buffer = M.bufh,
-    callback = function()
+  vim.bo[M.bufh].modified = false
+  local function save_changes()
+    if vim.bo[M.bufh].modified then
       M.save()
-    end,
+      vim.bo[M.bufh].modified = false
+    end
+  end
+
+  vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI", "TextChangedP", "BufWriteCmd" }, {
+    buffer = M.bufh,
+    callback = save_changes,
   })
 
   vim.api.nvim_create_autocmd("BufLeave", {
     buffer = M.bufh,
     callback = function()
+      save_changes()
       M.exit()
     end,
   })
-
-  -- autosave optional?
-  vim.api.nvim_create_autocmd("BufModifiedSet", {
-    buffer = M.bufh,
-    callback = function()
-      M.save()
-    end,
-  })
-
-  vim.cmd(string.format("autocmd BufModifiedSet <buffer=%s> set nomodified", M.bufh))
 end
 
 function M.toggle_window()

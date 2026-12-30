@@ -1,5 +1,6 @@
-local Path = require("plenary.path")
-local scandir = require("plenary.scandir")
+local Path = require("cmake-tools.fs_path")
+local FileAPI = require("cmake-tools.file_api")
+local TargetModel = require("cmake-tools.target_model")
 local Result = require("cmake-tools.result")
 -- local utils = require("cmake-tools.utils") -- Fails lua check. Uncomment this for testing
 local Types = require("cmake-tools.types")
@@ -7,71 +8,100 @@ local variants = require("cmake-tools.variants")
 local Presets = require("cmake-tools.presets")
 local kits = require("cmake-tools.kits")
 
-local Config = {
-  build_directory = nil,
-  query_directory = nil,
-  reply_directory = nil,
-  build_type = nil,
-  variant = nil,
-  build_target = nil,
-  launch_target = nil,
-  kit = nil,
-  configure_preset = nil,
-  build_preset = nil,
-  base_settings = {
-    env = {},
-    build_dir = "",
-    working_dir = "${dir.binary}",
-    use_preset = true,
-    generate_options = {},
-    build_options = {},
-    show_disabled_build_presets = true,
-    ctest_extra_args = {},
-  }, -- general config
-  target_settings = {}, -- target specific config
-  executor = nil,
-  runner = nil,
-  env_script = " ",
-  cwd = vim.loop.cwd(),
-}
+---@class Config.BaseSettings
+---@field env cmake.Environment
+---@field build_dir string
+---@field working_dir string
+---@field use_preset boolean
+---@field generate_options string[]
+---@field build_options string[]
+---@field show_disabled_build_presets boolean
+---@field ctest_show_labels boolean
+---@field ctest_extra_args string[]
 
+---@class Config
+---@field cmake_kits_path? string
+---@field build_directory Path
+---@field private _build_forward_slashes boolean
+---@field query_directory Path
+---@field reply_directory Path
+---@field build_type string?
+---@field variant? table<string,string>
+---@field build_target string|string[]|nil
+---@field launch_target string?
+---@field kit string?
+---@field configure_preset string?
+---@field build_preset string?
+---@field test_preset string?
+---@field selected_test string?
+---@field base_settings Config.BaseSettings
+---@field target_settings table<string,cmake.TargetSettings>
+---@field executor cmake.BackendConfig
+---@field runner cmake.BackendConfig
+---@field env_script string
+---@field cwd string
+local Config = {}
+Config.__index = Config
+
+---@param const Const
+---@return Config
 function Config:new(const)
-  local obj = {}
-  setmetatable(obj, { __index = self }) -- when obj cannot find key in its table, it will try to find it from its __index value
+  local obj = {
+    base_settings = {
+      env = {},
+      build_dir = "",
+      working_dir = "${dir.binary}",
+      use_preset = true,
+      generate_options = {},
+      build_options = {},
+      show_disabled_build_presets = true,
+      ctest_show_labels = false,
+      ctest_extra_args = {},
+    }, -- general config
+    target_settings = {}, -- target specific config
+    env_script = " ",
+    cwd = vim.uv.cwd(),
+  }
+  setmetatable(obj, Config)
 
   obj:update_build_dir(const.cmake_build_directory, const.cmake_build_directory)
 
-  obj.base_settings.generate_options = const.cmake_generate_options
-  obj.base_settings.build_options = const.cmake_build_options
+  obj.cmake_kits_path = const.cmake_kits_path
+  obj.base_settings.generate_options = vim.deepcopy(const.cmake_generate_options or {})
+  obj.base_settings.build_options = vim.deepcopy(const.cmake_build_options or {})
   obj.base_settings.use_preset = const.cmake_use_preset
 
   obj.base_settings.show_disabled_build_presets = const.cmake_show_disabled_build_presets
+  obj.base_settings.ctest_show_labels = const.ctest_show_labels
+  obj.base_settings.ctest_extra_args = vim.deepcopy(const.ctest_extra_args or {})
 
-  obj.executor = const.cmake_executor
-  obj.runner = const.cmake_runner
-  for _, v in pairs(const.ctest_extra_args) do
-    table.insert(obj.base_settings.ctest_extra_args, v)
-  end
+  obj.executor = vim.deepcopy(const.cmake_executor)
+  obj.runner = vim.deepcopy(const.cmake_runner)
+
   return obj
 end
 
+---@return string
 function Config:build_directory_path()
+  if self._build_forward_slashes then
+    return (self.build_directory.filename:gsub("\\", "/"))
+  end
   return self.build_directory.filename
 end
 
+---@return boolean
 function Config:has_build_directory()
-  return self.build_directory and self.build_directory:exists()
+  return self.build_directory:exists()
 end
 
----comment
 ---The reason for storing no expand build directory is to make cwd selecting easier
+---@return string
 function Config:no_expand_build_directory_path()
   return self.base_settings.build_dir
 end
 
----comment
----@param build_dir string|function string or a function returning string containing path to the build dir
----@param no_expand_build_dir string|function
+---@param build_dir cmake.Directory string or a function returning string containing path to the build dir
+---@param no_expand_build_dir? cmake.Directory when nil, the stored no-expand build dir is left untouched
 function Config:update_build_dir(build_dir, no_expand_build_dir)
   if type(build_dir) == "function" then
     build_dir = build_dir()
@@ -82,19 +112,20 @@ function Config:update_build_dir(build_dir, no_expand_build_dir)
   if type(no_expand_build_dir) == "function" then
     no_expand_build_dir = no_expand_build_dir()
   end
-  if type(no_expand_build_dir) ~= "string" then
+  if no_expand_build_dir ~= nil and type(no_expand_build_dir) ~= "string" then
     error(
       "no_expand_build_dir needs to be a string or function returning string path to the build_directory"
     )
   end
 
-  if require("cmake-tools.osys").iswin32 then
-    build_dir = build_dir:gsub("/", "\\")
-  end
-
   local build_path = Path:new(build_dir)
+  -- Neovim can supply absolute Windows paths with forward slashes. Preserve
+  -- that spelling for session round trips, while Path keeps native joins.
+  self._build_forward_slashes = Path.sep == "\\"
+    and build_path:is_absolute()
+    and not build_dir:find("\\", 1, true)
   if build_path:is_absolute() then
-    self.build_directory = Path:new(build_dir)
+    self.build_directory = build_path
     self.query_directory = Path:new(build_dir, ".cmake", "api", "v1", "query")
     self.reply_directory = Path:new(build_dir, ".cmake", "api", "v1", "reply")
   else
@@ -103,11 +134,14 @@ function Config:update_build_dir(build_dir, no_expand_build_dir)
     self.reply_directory = Path:new(self.cwd, build_dir, ".cmake", "api", "v1", "reply")
   end
 
-  self.base_settings.build_dir = Path:new(no_expand_build_dir):absolute()
+  if no_expand_build_dir then
+    self.base_settings.build_dir = Path:new(no_expand_build_dir):absolute()
+  end
 end
 
----Prepare build directory. Which allows macro expansion.
----@param kit_list table all the kits
+---Prepare build directory with macro expansion
+---@param kit_list? cmake.Kit[]
+---@return string
 function Config:prepare_build_directory(kit_list)
   -- macro expansion:
   --       ${kit}
@@ -139,18 +173,32 @@ function Config:prepare_build_directory(kit_list)
   return build_dir
 end
 
+---@return string[]
 function Config:generate_options()
   return self.base_settings.generate_options and self.base_settings.generate_options or {}
 end
 
+---@return string[]
 function Config:build_options()
   return self.base_settings.build_options and self.base_settings.build_options or {}
 end
 
+---@return boolean
 function Config:show_disabled_build_presets()
   return self.base_settings.show_disabled_build_presets
 end
 
+---@return boolean
+function Config:ctest_show_labels()
+  return self.base_settings.ctest_show_labels
+end
+
+---@return string[]
+function Config:ctest_extra_args()
+  return self.base_settings.ctest_extra_args and self.base_settings.ctest_extra_args or {}
+end
+
+---@return cmake.Result
 function Config:generate_build_directory()
   local build_directory = Path:new(self.build_directory)
 
@@ -160,80 +208,46 @@ function Config:generate_build_directory()
   return self:generate_query_files()
 end
 
+---@return cmake.Result
 function Config:generate_query_files()
-  local query_directory = Path:new(self.query_directory)
-  if not query_directory:mkdir({ parents = true }) then
-    return Result:new(Types.CANNOT_CREATE_DIRECTORY, false, "cannot create directory")
-  end
-
-  local codemodel_file = query_directory / "codemodel-v2"
-  if not codemodel_file:is_file() then
-    if not codemodel_file:touch() then
-      return Result:new(
-        Types.CANNOT_CREATE_CODEMODEL_QUERY_FILE,
-        nil,
-        "Unable to create file " .. codemodel_file.filename
-      )
-    end
-  end
-
-  local cmakeFiles_file = query_directory / "cmakeFiles-v1"
-  if not cmakeFiles_file:is_file() then
-    if not cmakeFiles_file:touch() then
-      return Result:new(
-        Types.CANNOT_CREATE_CODEMODEL_QUERY_FILE,
-        nil,
-        "Unable to create file " .. cmakeFiles_file.filename
-      )
-    end
-  end
-
-  return Result:new(Types.SUCCESS, true, "yeah, that could be")
+  return FileAPI.generate_query_files(self.query_directory)
 end
 
+---@return cmake.Result
 function Config:get_cmake_files()
-  -- if reply_directory exists
-  local reply_directory = Path:new(self.reply_directory)
-  if not reply_directory:exists() then
-    return Result:new(Types.NOT_CONFIGURED, nil, "Configure fail")
-  end
-
-  local found_files = scandir.scan_dir(reply_directory.filename, { search_pattern = "cmakeFiles*" })
-  if #found_files == 0 then
-    return Result:new(Types.CANNOT_FIND_CODEMODEL_FILE, nil, "Unable to find codemodel file")
-  end
-  local codemodel = Path:new(found_files[1])
-  local codemodel_json = vim.json.decode(codemodel:read())
-  return Result:new(Types.SUCCESS, codemodel_json["inputs"], "find it")
+  return FileAPI.get_cmake_files(self.reply_directory)
 end
 
+---@param config Config
+---@return string?
+local function variant_build_type(config)
+  if
+    type(config.variant) == "table"
+    and type(config.variant.buildType) == "string"
+    and config.variant.buildType ~= ""
+  then
+    return config.variant.buildType
+  end
+  return nil
+end
+
+---@return cmake.Result
 function Config:get_codemodel_targets()
-  -- if reply_directory exists
-  local reply_directory = Path:new(self.reply_directory)
-  if not reply_directory:exists() then
-    return Result:new(Types.NOT_CONFIGURED, nil, "Configure fail")
-  end
-
-  local found_files = scandir.scan_dir(reply_directory.filename, { search_pattern = "codemodel*" })
-  if #found_files == 0 then
-    return Result:new(Types.CANNOT_FIND_CODEMODEL_FILE, nil, "Unable to find codemodel file")
-  end
-  local codemodel = Path:new(found_files[1])
-  local codemodel_json = vim.json.decode(codemodel:read())
-  for _, config in ipairs(codemodel_json["configurations"]) do
-    if config["name"] == self.build_type then
-      return Result:new(Types.SUCCESS, config["targets"], "find it")
-    end
-  end
-  return Result:new(Types.SUCCESS, codemodel_json["configurations"][1]["targets"], "find it") -- Return the first else
+  return FileAPI.get_codemodel_targets(
+    self.reply_directory,
+    self.build_type,
+    variant_build_type(self)
+  )
 end
 
+---@param codemodel_target cmake.TargetReference
+---@return cmake.Target?
 function Config:get_code_model_target_info(codemodel_target)
-  local reply_directory = Path:new(self.reply_directory)
-  return vim.json.decode((reply_directory / codemodel_target["jsonFile"]):read())
+  return FileAPI.get_target_info(self.reply_directory, codemodel_target)
 end
 
--- Check if launch target is built
+---Check if launch target is built
+---@return cmake.Result
 function Config:check_launch_target()
   -- 1. not configured
   local build_directory = Path:new(self.build_directory)
@@ -250,11 +264,14 @@ function Config:check_launch_target()
   if codemodel_targets.code ~= Types.SUCCESS then
     return codemodel_targets
   end
-  codemodel_targets = codemodel_targets.data
-
-  for _, target in ipairs(codemodel_targets) do
+  local references = codemodel_targets.data
+  ---@cast references cmake.TargetReference[]
+  for _, target in ipairs(references) do
     if self.launch_target == target["name"] then
       local target_info = self:get_code_model_target_info(target)
+      if not target_info then
+        return TargetModel.invalid_reply()
+      end
       local type = target_info["type"]:lower():gsub("_", " ")
       if type ~= "executable" then
         -- 3. selected target cannot execute
@@ -271,18 +288,14 @@ function Config:check_launch_target()
   )
 end
 
+---@param target_info? cmake.Target
+---@return cmake.Result
 function Config:get_launch_target_from_info(target_info)
-  local target_path = target_info["artifacts"][1]["path"]
-  if require("cmake-tools.osys").iswin32 then
-    target_path = target_path:gsub("/", "\\")
+  local artifact = target_info and target_info.artifacts and target_info.artifacts[1]
+  if not artifact then
+    return Result:new(Types.NOT_EXECUTABLE, nil, "Target has no executable artifact")
   end
-  target_path = Path:new(target_path)
-  if not target_path:is_absolute() then
-    -- then it is a relative path, based on build directory
-    local build_directory = Path:new(self.build_directory)
-    target_path = build_directory / target_path
-  end
-  -- else it is an absolute path
+  local target_path = TargetModel.resolve_path(self.build_directory, artifact.path)
 
   if not target_path:is_file() then
     return Result:new(
@@ -295,19 +308,21 @@ function Config:get_launch_target_from_info(target_info)
   return Result:new(Types.SUCCESS, target_path.filename, "yeah, that's good")
 end
 
--- Retrieve launch target path: self.launch_target
--- it will first check if this launch target is built
+---Retrieve launch target path
+---@return cmake.Result
 function Config:get_launch_target()
   local check_result = self:check_launch_target()
   if check_result.code ~= Types.SUCCESS then
     return check_result
   end
   local target_info = check_result.data
+  ---@cast target_info cmake.Target
 
   return self:get_launch_target_from_info(target_info)
 end
 
--- Check if build target exists
+---Check if build target exists
+---@return cmake.Result
 function Config:check_build_target()
   -- 1. not configured
   local build_directory = Path:new(self.build_directory)
@@ -316,7 +331,9 @@ function Config:check_build_target()
   end
 
   -- 2. not select build target yet
-  if not self.build_target then
+  local target_name = type(self.build_target) == "table" and self.build_target[1]
+    or self.build_target
+  if type(target_name) ~= "string" then
     return Result:new(Types.NOT_SELECT_BUILD_TARGET, nil, "You need to select Build target first")
   end
 
@@ -324,11 +341,14 @@ function Config:check_build_target()
   if codemodel_targets.code ~= Types.SUCCESS then
     return codemodel_targets
   end
-  codemodel_targets = codemodel_targets.data
-
-  for _, target in ipairs(codemodel_targets) do
-    if self.build_target == target["name"] then
+  local references = codemodel_targets.data
+  ---@cast references cmake.TargetReference[]
+  for _, target in ipairs(references) do
+    if target_name == target["name"] then
       local target_info = self:get_code_model_target_info(target)
+      if not target_info then
+        return TargetModel.invalid_reply()
+      end
       -- local type = target_info["type"]:lower():gsub("_", " ")
       return Result:new(Types.SUCCESS, target_info, "Success")
     end
@@ -337,26 +357,24 @@ function Config:check_build_target()
   return Result:new(
     Types.NOT_A_BUILD_TARGET,
     nil,
-    "Unable to find the following target: " .. self.build_target
+    "Unable to find the following target: " .. target_name
   )
 end
 
--- Retrieve launch target path: self.launch_target
--- it will first check if this launch target is built
+---Retrieve build target path
+---@return cmake.Result
 function Config:get_build_target()
   local check_result = self:check_build_target()
   if check_result.code ~= Types.SUCCESS then
     return check_result
   end
   local target_info = check_result.data
-  local target_path = target_info["artifacts"][1]["path"]
-  target_path = Path:new(target_path)
-  if not target_path:is_absolute() then
-    -- then it is a relative path, based on build directory
-    local build_directory = Path:new(self.build_directory)
-    target_path = build_directory / target_path
+  ---@cast target_info cmake.Target
+  local artifact = target_info.artifacts and target_info.artifacts[1]
+  if not artifact then
+    return Result:new(Types.NOT_A_BUILD_TARGET, nil, "Target has no artifact")
   end
-  -- else it is an absolute path
+  local target_path = TargetModel.resolve_path(self.build_directory, artifact.path)
 
   if not target_path:is_file() then
     return Result:new(
@@ -369,8 +387,8 @@ function Config:get_build_target()
   return Result:new(Types.SUCCESS, target_path.filename, "yeah, that's good")
 end
 
--- Check if this launch target is debuggable
--- use variants.debuggable
+---Check if this launch target is debuggable using variants.debuggable
+---@return cmake.Result
 function Config:validate_for_debugging()
   local build_type = self.build_type
 
@@ -380,118 +398,81 @@ function Config:validate_for_debugging()
   return Result:new(Types.SUCCESS, true, "Yeah, it may be")
 end
 
-local function get_targets(config, opt)
-  local targets, display_targets, paths, abs_paths = {}, {}, {}, {}
-  local sources = {}
-  if opt.has_all then
-    table.insert(targets, "all")
-    table.insert(display_targets, "all")
-  end
-  local codemodel_targets = config:get_codemodel_targets()
-  if codemodel_targets.code ~= Types.SUCCESS then
-    return codemodel_targets
-  end
+---@return table<string,cmake.Target> targets Empty when the model cannot be read.
+---@return cmake.Result? error
+function Config:get_code_model_info()
+  return TargetModel.info(self)
+end
 
-  codemodel_targets = codemodel_targets.data
-  for _, target in ipairs(codemodel_targets) do
-    local target_info = config:get_code_model_target_info(target)
-    local target_name = target_info["name"]
-    local target_name_on_disk = target_info["nameOnDisk"]
-    if target_name:find("_autogen") == nil then
-      local type = target_info["type"]:lower():gsub("_", " ")
-      local display_name = target_name .. " (" .. type .. ")"
-      local path = target_info["paths"]["build"]
-      if target_name_on_disk ~= nil then -- only executables have name on disk?
-        path = path .. "/" .. target_name_on_disk
-      end
-      local abs_path = ""
-      if type == "executable" then
-        abs_path = config.build_directory .. "/" .. target_info["artifacts"][1]["path"]
-      end
-      if not (opt.only_executable and (type ~= "executable")) then
-        if target_name == config.build_target then
-          table.insert(targets, 1, target_name)
-          table.insert(display_targets, 1, display_name)
-          table.insert(paths, 1, path)
-          table.insert(abs_paths, 1, abs_path)
-        else
-          table.insert(targets, target_name)
-          table.insert(display_targets, display_name)
-          table.insert(paths, path)
-          table.insert(abs_paths, abs_path)
-        end
-      end
-      if opt.query_sources then -- get all source files related to this target
-        for _, source in ipairs(target_info["sources"]) do
-          local source_abs_path = config.cwd .. "/" .. source["path"]
-          table.insert(
-            sources,
-            { path = source_abs_path, type = type, name = target_name, display_name = display_name }
-          )
-        end
-      end
+---@return cmake.Result
+function Config:launch_targets()
+  return TargetModel.list(self, { has_all = false, only_executable = true })
+end
+
+---@return cmake.Result
+function Config:build_targets()
+  return TargetModel.list(self, { has_all = true, only_executable = false })
+end
+
+---@return cmake.Result
+function Config:launch_targets_with_sources()
+  return TargetModel.list(self, { has_all = false, only_executable = true, query_sources = true })
+end
+
+function Config:update_targets()
+  local revision = FileAPI.revision(self.reply_directory)
+  self._virtual_targets =
+    TargetModel.list(self, { has_all = false, only_executable = false, query_sources = true })
+  local by_path = {}
+  if
+    self._virtual_targets
+    and self._virtual_targets:is_ok()
+    and self._virtual_targets.data.sources
+  then
+    for _, target in ipairs(self._virtual_targets.data.sources) do
+      local key = Path.key(target.path)
+      by_path[key] = by_path[key] or {}
+      table.insert(by_path[key], { name = target.name, type = target.type })
     end
   end
+  self._virtual_targets_by_path = by_path
+  self._virtual_targets_context = {
+    cwd = self.cwd,
+    reply_directory = self.reply_directory.filename,
+    build_type = self.build_type,
+    variant_build_type = variant_build_type(self),
+    revision = revision,
+  }
+end
 
-  if opt.query_sources then
-    return Result:new(Types.SUCCESS, {
-      targets = targets,
-      display_targets = display_targets,
-      paths = paths,
-      abs_paths = abs_paths,
-      sources = sources,
-    }, "Success!")
-  else
-    return Result:new(
-      Types.SUCCESS,
-      { targets = targets, display_targets = display_targets, paths = paths, abs_paths = abs_paths },
-      "Success!"
-    )
+---@param path string?
+---@return {name:string,type:string}[]
+function Config:targets_for_source(path)
+  self:build_targets_with_sources()
+  if type(path) ~= "string" or not self._virtual_targets_by_path then
+    return {}
   end
+  return self._virtual_targets_by_path[Path.key(path)] or {}
 end
 
-function Config:get_code_model_info()
-  local codemodel_targets = self:get_codemodel_targets()
-  if codemodel_targets.code ~= Types.SUCCESS then
-    return codemodel_targets
-  end
-
-  local result = {}
-
-  codemodel_targets = codemodel_targets.data
-  for _, target in ipairs(codemodel_targets) do
-    local target_info = self:get_code_model_target_info(target)
-    local name = target_info["name"]
-    result[name] = target_info
-  end
-  return result
-end
-
-function Config:launch_targets()
-  return get_targets(self, { has_all = false, only_executable = true })
-end
-
-function Config:build_targets()
-  return get_targets(self, { has_all = true, only_executable = false })
-end
-
-function Config:launch_targets_with_sources()
-  return get_targets(self, { has_all = false, only_executable = true, query_sources = true })
-end
-
-local _virtual_targets = nil
-function Config:update_targets()
-  _virtual_targets =
-    get_targets(self, { has_all = false, only_executable = false, query_sources = true })
-end
-
+---@return cmake.Result
 function Config:build_targets_with_sources()
-  if not _virtual_targets then
+  local context = self._virtual_targets_context
+  if
+    not self._virtual_targets
+    or not context
+    or context.cwd ~= self.cwd
+    or context.reply_directory ~= self.reply_directory.filename
+    or context.build_type ~= self.build_type
+    or context.variant_build_type ~= variant_build_type(self)
+    or context.revision ~= FileAPI.revision(self.reply_directory)
+  then
     self:update_targets()
   end
-  return _virtual_targets
+  return self._virtual_targets
 end
 
+---Update build type from configure and build presets
 function Config:update_build_type()
   local presets_exists = self.base_settings.use_preset and Presets.exists(self.cwd)
   if not presets_exists then
@@ -510,6 +491,7 @@ function Config:update_build_type()
     return
   end
 
+  self.variant = nil
   self.build_type = configure_preset:get_build_type()
 
   if not self.build_preset then
@@ -519,14 +501,22 @@ function Config:update_build_type()
   if not build_preset then
     return
   end
-  local configuration_types = configure_preset:get_build_configuration_types()
-
-  if not configuration_types then
+  if build_preset.configurePreset and build_preset.configurePreset ~= self.configure_preset then
+    return
+  end
+  if not configure_preset:is_multi_config() then
     return
   end
   local build_type_from_build_preset = build_preset:get_build_type()
-
   if not build_type_from_build_preset then
+    return
+  end
+
+  local configuration_types = configure_preset:get_build_configuration_types()
+  -- A multi-config generator supplies its own configurations when the cache
+  -- variable is omitted. The selected build preset still determines the type.
+  if not configuration_types then
+    self.build_type = build_type_from_build_preset
     return
   end
   local exists = false
@@ -541,6 +531,7 @@ function Config:update_build_type()
   end
 end
 
+---Update build target from build preset
 function Config:update_build_target()
   local presets_exists = self.base_settings.use_preset and Presets.exists(self.cwd)
   if not presets_exists then
@@ -573,6 +564,14 @@ function Config:update_build_target()
   end
 end
 
+---Without binaryDir, cmake --preset runs in the source directory.
+---@param preset ConfigurePreset
+function Config:use_preset_directory(preset)
+  local dir = preset.binaryDirExpanded
+  self:update_build_dir(dir and dir ~= "" and dir or self.cwd)
+end
+
+---Update build directory from kits or configure preset
 function Config:update_build_directory()
   local kits_config = kits.parse(self.cmake_kits_path, self.cwd)
   if kits_config then
@@ -596,11 +595,9 @@ function Config:update_build_directory()
       return
     end
 
-    local build_directory, no_expand_build_directory =
-      configure_preset.binaryDirExpanded, configure_preset.binaryDir
-    if build_directory ~= "" then
-      self:update_build_dir(build_directory, no_expand_build_directory)
-    end
+    -- binaryDir still contains preset macros, so keep it out of the stored
+    -- no-expand build dir, which is only expanded for kits and variants
+    self:use_preset_directory(configure_preset)
   end
 end
 

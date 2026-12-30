@@ -1,24 +1,91 @@
-﻿# How to
+# How to
 
 ## Automatically set your compile_commands.json
 
 There are three ways:
 
-- Use softlink: Firstly, you should set `cmake_compile_commands_options.action` to `soft_link`, then, this plugin will automatically make a softlink to compile_commands.json after generation.
-- Copy compile_commands.json: Set `cmake_compile_commands_options.action` to `copy` then the plugin will automatically copy compile_commands.json to directory specified by `cmake_compile_commands_options.target` after generation.
-- Use lsp: If you're using clangd or ccls configured through [lspconfig](https://github.com/neovim/nvim-lspconfig) you can
-  set your compilation database directory to your active build directory by calling a hook in your on_new_config callback provided by lspconfig. You need to set `cmake_compile_commands_options.action` to `none` to disable softlink and copy.
+- Use softlink: Set `cmake_compile_commands_options.action` to `"soft_link"`, and this plugin will automatically create or update a softlink to `compile_commands.json` after generation.
+- Copy compile_commands.json: Set `cmake_compile_commands_options.action` to `"copy"`, and this plugin will automatically copy `compile_commands.json` to the directory specified by `cmake_compile_commands_options.target` after generation.
+- Use lsp: Set `cmake_compile_commands_options.action` to `"lsp"` so this plugin refreshes running `clangd` or `ccls` clients with your active build directory after generation. (Setting `action` to `"none"` disables all `compile_commands.json` actions, including LSP refresh.)
+
+### Neovim 0.11+ / 0.12+ (built-in `vim.lsp.config` & `vim.lsp.enable`)
+
+With Neovim's built-in LSP API, no `on_new_config` hook or `:LspRestart` command is required:
 
 ```lua
-require('lspconfig').clangd.setup{
-    on_new_config = function(new_config, new_cwd)
-        local status, cmake = pcall(require, "cmake-tools")
-        if status then
-            cmake.clangd_on_new_config(new_config)
+require("cmake-tools").setup({
+  cmake_compile_commands_options = {
+    action = "lsp",
+  },
+})
+
+vim.lsp.config("clangd", {
+  cmd = { "clangd" },
+})
+vim.lsp.enable("clangd")
+```
+
+After `:CMakeGenerate` (or switching build directories/presets), `cmake-tools` automatically detects running `clangd` or `ccls` clients matching the current CMake workspace, updates `--compile-commands-dir=<build_dir>` (for `clangd`) or `init_options.compilationDatabaseDirectory` (for `ccls`), and restarts only the matching client via Neovim's native LSP API.
+
+#### Optional: inject `--compile-commands-dir` on initial startup (e.g. LazyVim / Neovim 0.12+)
+
+If you also want `--compile-commands-dir` applied on the very first `clangd` startup before running `:CMakeGenerate`, or when manually restarting with `:lsp restart`, wrap `cmd` as a function:
+
+```lua
+return {
+  {
+    "Civitasv/cmake-tools.nvim",
+    opts = {
+      cmake_compile_commands_options = {
+        action = "lsp",
+      },
+    },
+  },
+  {
+    "neovim/nvim-lspconfig",
+    opts = function(_, opts)
+      local clangd = opts.servers and opts.servers.clangd
+      if not clangd or type(clangd.cmd) ~= "table" then
+        return
+      end
+
+      local base = clangd.cmd
+      clangd.cmd = function(dispatchers, _)
+        local cmd = vim.deepcopy(base)
+        local ok, cmake = pcall(require, "cmake-tools")
+        if ok then
+          cmake.clangd_on_new_config({ cmd = cmd })
         end
+        return vim.lsp.rpc.start(cmd, dispatchers)
+      end
     end,
+  },
 }
 ```
+
+<details>
+  <summary>Legacy <code>nvim-lspconfig</code> setup (Neovim 0.10 / <code>lspconfig.*.setup</code> with <code>on_new_config</code>)</summary>
+
+If you use legacy `nvim-lspconfig` with `setup()` and `:LspRestart`, set `cmake_compile_commands_options.action` to `"lsp"` and call `clangd_on_new_config` (or `ccls_on_new_config`) from `on_new_config`:
+
+```lua
+require("cmake-tools").setup({
+  cmake_compile_commands_options = {
+    action = "lsp",
+  },
+})
+
+require("lspconfig").clangd.setup({
+  on_new_config = function(new_config, _)
+    local ok, cmake = pcall(require, "cmake-tools")
+    if ok then
+      cmake.clangd_on_new_config(new_config)
+    end
+  end,
+})
+```
+
+</details>
 
 ## Mimic UI of cmake-tools toolbar in visual-studio-code
 
@@ -474,15 +541,53 @@ it looks like:
 
 Calling `:lua RunPerf()` will then run `perf record --call-graph dwarf {target} {launch_args}`.
 
-## Fix errors in quickfix list (Windows/msvc)
+## Fix compiler error parsing in the quickfix list
 
-If the errors and warnings are not being parsed correctly from the build output then navigation via the quickfix list will not function. It is possible that additional errorformats (`:h errorformat`) are required. Adding the following to your init.lua, or other suitable lua file, will enable quickfix support for MSBuild and cl.exe:
+The `quickfix` executor and runner automatically strip ANSI color and control escape sequences
+(such as `-fdiagnostics-color=always`, `-fcolor-diagnostics`, or colored Ninja output) and
+re-parse the full task output when the command finishes so multiline (`%E`/`%C`/`%Z`) and
+directory-stack (`%D`/`%X`) patterns work reliably.
+
+If your toolchain needs custom `errorformat` rules (`:h errorformat`), set the local `efm`
+option on the `quickfix` executor/runner instead of modifying your global `vim.opt.errorformat`.
+`efm` accepts either a single `errorformat` string or a list of pattern strings (joined with `,`).
+
+Example for Clang/GCC:
 ```lua
--- MSBuild:
-vim.opt.errorformat:append([[\ %#%f(%l\,%c):\ %m]])
--- cl.exe:
-vim.opt.errorformat:append([[\ %#%f(%l)\ :\ %#%t%[A-z]%#\ %m]])
+require("cmake-tools").setup {
+  cmake_executor = {
+    name = "quickfix",
+    opts = {
+      efm = {
+        "%f:%l:%c: %trror: %m",
+        "%f:%l:%c: %tarning: %m",
+        "%f:%l:%c: %m",
+        "%D%*\\a[%*\\d]: Entering directory %*[`']%f'",
+        "%X%*\\a[%*\\d]: Leaving directory %*[`']%f'",
+      },
+    },
+  },
+}
 ```
+
+Example for Windows (MSBuild and `cl.exe`):
+```lua
+require("cmake-tools").setup {
+  cmake_executor = {
+    name = "quickfix",
+    opts = {
+      efm = {
+        -- MSBuild:
+        [[\ %#%f(%l\,%c):\ %m]],
+        -- cl.exe:
+        [[\ %#%f(%l)\ %#:\ %#%t%[A-z]%#\ %m]],
+      },
+    },
+  },
+}
+```
+
+Leaving `efm = nil` (the default) falls back to Neovim's global `&errorformat`.
 
 ## Experimental: Additional command runners (executors)
 
@@ -496,6 +601,54 @@ If you want to use overseer to run cmake operations, set `cmake_executor={name="
 ### Always use terminal
 
 If you want to always use terminal(for example, you want to record all commands and corresponding output), there is a way. You need set `cmake_executor` to `{name="terminal"}`, then, all commands will be executed in the terminal.
+
+---
+
+## Wrapping run/build/install calls with external tools
+
+`cmake.run`, `cmake.build` and `cmake.install` support a `wrap_call` option that prepends an external tool and its arguments to the command. This is useful for running your executables under profiling or analysis tools like `perf`, `valgrind` or `strace` or for installing with elevated permissions via `sudo`.
+
+The `wrap_call` option takes a table of strings where the first element is the tool executable and the remaining elements are its arguments.
+
+### Examples
+
+Run the current launch target under `perf`:
+
+```lua
+function RunPerf()
+  local cmake = require("cmake-tools")
+  cmake.run({ wrap_call = { "perf", "record", "--call-graph", "dwarf" } })
+end
+```
+
+Calling `:lua RunPerf()` will run: `perf record --call-graph dwarf <target> <launch_args>`
+
+Run under `valgrind`:
+
+```lua
+function RunValgrind()
+  local cmake = require("cmake-tools")
+  cmake.run({ wrap_call = { "valgrind", "--leak-check=full" } })
+end
+```
+
+Time the build process:
+
+```lua
+function TimeBuild()
+  local cmake = require("cmake-tools")
+  cmake.build({ wrap_call = { "time" } })
+end
+```
+
+Install with `sudo`:
+
+```lua
+function SudoInstall()
+  local cmake = require("cmake-tools")
+  cmake.install({ wrap_call = { "sudo" } })
+end
+```
 
 ---
 

@@ -12,14 +12,15 @@ The goal of this plugin is to offer a comprehensive, convenient, and powerful wo
 
 ## :sparkles: Installation
 
-- Require Neovim (>=0.7).
-- Require [plenary](https://github.com/nvim-lua/plenary.nvim).
+- Require Neovim (>=0.10). Zero required external Lua plugin dependencies.
 - Allow integerating with [overseer](https://github.com/stevearc/overseer.nvim), optional, if you want this feature, please install it firstly.
 - Allow integerating with [toggleterm](https://github.com/akinsho/toggleterm.nvim), optional, if you want this feature, please install it firstly.
 - Install it like any other Neovim plugin.
   - [lazy.nvim](https://github.com/folke/lazy.nvim): `return { 'Civitasv/cmake-tools.nvim', opts = {} }`
   - [packer.nvim](https://github.com/wbthomason/packer.nvim): `use 'Civitasv/cmake-tools.nvim'`
   - [vim-plug](https://github.com/junegunn/vim-plug): `Plug 'Civitasv/cmake-tools.nvim'`
+
+Upgrading from v1? Read the [v2 upgrade notes](docs/upgrade.md) for terminal quoting, session migration and Lua API compatibility.
 
 ## :balloon: Configuration
 
@@ -28,7 +29,8 @@ local osys = require("cmake-tools.osys")
 require("cmake-tools").setup {
   cmake_command = "cmake", -- this is used to specify cmake command path
   ctest_command = "ctest", -- this is used to specify ctest command path
-  ctest_extra_args = {}, -- this is used to specify extra args for ctest
+  ctest_extra_args = {}, -- this is used to specify extra arguments for ctest
+  ctest_show_labels = false, -- also show labels in the test picker
   cmake_use_preset = true,
   cmake_regenerate_on_save = true, -- auto generate when save CMakeLists.txt
   cmake_generate_options = { "-DCMAKE_EXPORT_COMPILE_COMMANDS=1" }, -- this will be passed when invoke `CMakeGenerate`
@@ -49,7 +51,7 @@ require("cmake-tools").setup {
                           -- copy:      this will automatically copy compile commands file to target
                           -- lsp:       this will automatically set compile commands file location using lsp
                           -- none:      this will make this option ignored
-    target = vim.loop.cwd() -- path to directory, this is used only if action == "soft_link" or action == "copy"
+    target = vim.loop.cwd, -- path or function returning path to directory, this is used only if action == "soft_link" or action == "copy"
   },
   cmake_kits_path = nil, -- this is used to specify global cmake kits path, see CMakeKits for detailed usage
   cmake_variants_message = {
@@ -83,12 +85,7 @@ require("cmake-tools").setup {
       },
       overseer = {
         new_task_opts = {
-            strategy = {
-                "toggleterm",
-                direction = "horizontal",
-                auto_scroll = true,
-                quit_on_exit = "success"
-            }
+            strategy = nil, -- use overseer's default strategy, see [executor and runner](./docs/executor_and_runner.md)
         }, -- options to pass into the `overseer.new_task` command
         on_new_task = function(task)
             require("overseer").open(
@@ -134,12 +131,7 @@ require("cmake-tools").setup {
       },
       overseer = {
         new_task_opts = {
-            strategy = {
-                "toggleterm",
-                direction = "horizontal",
-                autos_croll = true,
-                quit_on_exit = "success"
-            }
+            strategy = nil, -- use overseer's default strategy, see [executor and runner](./docs/executor_and_runner.md)
         }, -- options to pass into the `overseer.new_task` command
         on_new_task = function(task)
         end,   -- a function that gets overseer.Task when it is created, before calling `task:start`
@@ -160,6 +152,7 @@ require("cmake-tools").setup {
         start_insert = false, -- If you want to enter terminal with :startinsert upon using :CMakeRun
         focus = false, -- Focus on terminal when cmake task is launched.
         do_not_add_newline = false, -- Do not hit enter on the command inserted when using :CMakeRun, allowing a chance to review or modify the command before hitting enter.
+        use_shell_alias = false, -- Hide the verbose command wrapper by using a shell alias, showing only the program's output (currently not supported on Windows)
       },
     },
   },
@@ -196,7 +189,7 @@ Generally, the default is enough.
 
 If you want to implement a missing feature, [consider making a PR](./docs/contribute.md).
 
-Optionally you can even add tests. We use [plenary test harness](https://github.com/nvim-lua/plenary.nvim#plenarytest_harness), as taken from [neotest-rust](https://github.com/rouge8/neotest-rust).
+Optionally you can even add tests. We use the built-in zero-dependency test runner in `tests/runner.lua`.
 The tests run from inside a neovim instance, so `vim` and such are available.
 
 ## LICENCE
@@ -207,4 +200,3 @@ The tests run from inside a neovim instance, so `vim` and such are available.
 
 1. [vscode-cmake-tools](https://github.com/microsoft/vscode-cmake-tools) is an amazing plugin for CMake-based project in Visual Studio Code, [MIT LICENSE](https://github.com/microsoft/vscode-cmake-tools/blob/main/LICENSE.txt).
 2. Inspired by [neovim-cmake](https://github.com/Shatur/neovim-cmake) which is made by [Shatur](https://github.com/Shatur), [GPL-3.0 license](https://github.com/Shatur/neovim-cmake/blob/master/COPYING).
-3. [plenary](https://github.com/nvim-lua/plenary.nvim), [MIT LICENSE](https://github.com/nvim-lua/plenary.nvim/blob/master/LICENSE).

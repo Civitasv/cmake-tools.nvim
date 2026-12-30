@@ -1,8 +1,16 @@
 local osys = require("cmake-tools.osys")
+---@class Const
+---@field cmake_kits_path? string
+---@field lsp_type? "clangd"|"ccls"
+---@field ctest_extra_args string[]
+---@field cmake_build_directory cmake.Directory
+---@field cmake_executor cmake.BackendConfig
+---@field cmake_runner cmake.BackendConfig
 local const = {
   cmake_command = "cmake", -- this is used to specify cmake command path
   ctest_command = "ctest", -- this is used to specify ctest command path
   ctest_extra_args = {}, -- this is used to specify extra arguments for ctest
+  ctest_show_labels = false, -- show test labels in the test picker (when true, labels from ctest are shown as filterable entries)
   cmake_use_preset = true, -- when `false`, this is used to define if the `--preset` option should be use on cmake commands
   cmake_regenerate_on_save = true, -- auto generate when save CMakeLists.txt
   cmake_generate_options = { "-DCMAKE_EXPORT_COMPILE_COMMANDS=1" }, -- this will be passed when invoke `CMakeGenerate`
@@ -20,7 +28,8 @@ local const = {
     -- copy:      this will automatically copy compile commands file to target
     -- lsp:       this will automatically set compile commands file location using lsp
     -- none:      this will make this option ignored
-    target = vim.loop.cwd(), -- path to directory, this is used only if action == "soft_link" or action == "copy"
+    ---@type string|fun(): string
+    target = vim.uv.cwd, -- path or function returning path to directory, this is used only if action == "soft_link" or action == "copy"
   },
   cmake_kits_path = nil, -- this is used to specify global cmake kits path, see CMakeKits for detailed usage
   cmake_variants_message = {
@@ -45,6 +54,7 @@ local const = {
         size = 10,
         encoding = "utf-8",
         auto_close_when_success = true, -- typically, you can use it with the "always" option; it will auto-close the quickfix buffer if the execution is successful.
+        efm = nil, -- optional local errorformat (string or string[]); nil uses global 'errorformat'
       },
       toggleterm = {
         direction = "float", -- 'vertical' | 'horizontal' | 'tab' | 'float'
@@ -57,9 +67,7 @@ local const = {
       },
       overseer = {
         new_task_opts = {
-          strategy = {
-            "terminal",
-          },
+          strategy = nil, -- use overseer's default for this
         }, -- options to pass into the `overseer.new_task` command
         on_new_task = function(task)
           require("overseer").open({ enter = false, direction = "right" })
@@ -95,6 +103,7 @@ local const = {
         size = 10,
         encoding = "utf-8",
         auto_close_when_success = true, -- typically, you can use it with the "always" option; it will auto-close the quickfix buffer if the execution is successful.
+        efm = nil, -- optional local errorformat (string or string[]); nil uses global 'errorformat'
       },
       toggleterm = {
         direction = "float", -- 'vertical' | 'horizontal' | 'tab' | 'float'
@@ -107,11 +116,11 @@ local const = {
       },
       overseer = {
         new_task_opts = {
-          strategy = {
-            "terminal",
-          },
+          strategy = nil,
         }, -- options to pass into the `overseer.new_task` command
-        on_new_task = function(task) end, -- a function that gets overseer.Task when it is created, before calling `task:start`
+        on_new_task = function(task)
+          require("overseer").open({ enter = false, direction = "right" })
+        end, -- a function that gets overseer.Task when it is created, before calling `task:start`
       },
       vimux = {},
       terminal = {
@@ -144,4 +153,31 @@ local const = {
   cmake_use_scratch_buffer = false, -- A buffer that shows what cmake-tools has done
 }
 
-return const
+local defaults = vim.deepcopy(const)
+
+local const_mt = {}
+const_mt.__index = const_mt
+
+--- Setup const with user-provided values
+---@param values? cmake.SetupOptions user configuration overrides
+function const_mt.setup(values)
+  local merged = vim.tbl_deep_extend("force", vim.deepcopy(defaults), values or {})
+  const.cmake_kits_path = nil
+  const.lsp_type = nil
+  for k, v in pairs(merged) do
+    const[k] = v
+  end
+
+  const.cmake_executor.opts = vim.tbl_deep_extend(
+    "force",
+    vim.deepcopy(const.cmake_executor.default_opts[const.cmake_executor.name] or {}),
+    const.cmake_executor.opts or {}
+  )
+  const.cmake_runner.opts = vim.tbl_deep_extend(
+    "force",
+    vim.deepcopy(const.cmake_runner.default_opts[const.cmake_runner.name] or {}),
+    const.cmake_runner.opts or {}
+  )
+end
+
+return setmetatable(const, const_mt)
