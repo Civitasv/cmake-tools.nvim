@@ -275,4 +275,51 @@ describe("project lifecycle and user settings", function()
     window.close_menu()
     assert.equals(0, probe)
   end)
+
+  it("restores a nested source before checking for CMakeLists and saving on exit", function()
+    local session = require("cmake-tools.session")
+    local parent = vim.fs.dirname(vim.uv.cwd())
+    local cfg = cmake.get_config()
+    cfg.launch_target = "selected"
+    session.save(parent, cfg)
+    vim.cmd.cd(vim.fn.fnameescape(parent))
+    vim.api.nvim_exec_autocmds("VimLeavePre", { group = "cmaketools" })
+    assert.equals("selected", session.load(parent).launch_target)
+    assert.equals(cfg.cwd, cmake.get_config().cwd)
+    vim.cmd.cd("b")
+    assert.equals("selected", session.load(parent).launch_target)
+  end)
+
+  it("ignores writes and close from a previous project's settings", function()
+    local old = cmake.get_config()
+    local before = old.base_settings.build_dir
+    local calls = 0
+    cmake.generate = function()
+      calls = calls + 1
+    end
+    cmake.settings()
+    local window = require("cmake-tools.window")
+    vim.cmd.cd("../b")
+    local build = cmake.get_config():build_directory_path()
+    vim.api.nvim_buf_set_lines(window.bufh, 0, -1, false, { "return { build_dir = 'foreign' }" })
+    vim.cmd.write()
+    window.close_menu()
+    assert.equals(before, old.base_settings.build_dir)
+    assert.equals(build, cmake.get_config():build_directory_path())
+    assert.equals(0, calls)
+  end)
+
+  it("clears the optional kits path on a fresh setup", function()
+    cmake.setup({ cmake_kits_path = dir .. "/old.json" })
+    cmake.setup({})
+    assert.is_nil(cmake.get_config().cmake_kits_path)
+  end)
+
+  it("normalizes a legacy string build target on restore", function()
+    local session = require("cmake-tools.session")
+    local cfg = cmake.get_config()
+    cfg.build_target = "app"
+    session.save(cfg.cwd, cfg)
+    assert.same({ "app" }, session.load(cfg.cwd).build_target)
+  end)
 end)

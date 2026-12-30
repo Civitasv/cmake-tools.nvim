@@ -36,6 +36,9 @@ function cmake.setup(values)
 
   require("cmake-tools.notification").setup(const.cmake_notifications)
 
+  if project_context then
+    project_context:invalidate()
+  end
   project_context = Project.new(const)
   local config = current_config()
 

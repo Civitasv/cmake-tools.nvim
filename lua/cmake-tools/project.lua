@@ -2,7 +2,6 @@
 -- Explicit source directory selection remains on Config for v1 compatibility.
 local Config = require("cmake-tools.config")
 local session = require("cmake-tools.session")
-local utils = require("cmake-tools.utils")
 
 ---@class cmake.ProjectContext
 ---@field settings Const
@@ -45,10 +44,7 @@ function Project:switch(editor_cwd)
   self:save()
   self:invalidate()
   self.editor_cwd = editor_cwd
-  self.config = Config:new(self.settings)
-  if utils.get_cmake_configuration(self.config.cwd):is_ok() then
-    self.config = session.update(self.config, session.load(editor_cwd))
-  end
+  self.config = session.update(Config:new(self.settings), session.load(editor_cwd))
   return true
 end
 

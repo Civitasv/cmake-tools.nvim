@@ -33,6 +33,47 @@ describe("QuickStart executable templates", function()
     vim.fn.delete(dir, "rf")
   end)
 
+  for _, switch in ipairs({ true, false }) do
+    it(
+      switch and "cancels a delayed QuickStart after cd"
+        or "preserves a preexisting source without creating CMakeLists",
+      function()
+        require("cmake-tools").setup({ cmake_regenerate_on_save = false })
+        local done = false
+        vim.ui.input = function(_, choose)
+          choose("fixture")
+        end
+        vim.ui.select = function(items, opts, choose)
+          local project = opts.prompt == "Select project type"
+          local wanted = project and "executable" or "C"
+          if not project then
+            if switch then
+              vim.fn.mkdir("other")
+              vim.cmd.cd("other")
+              vim.fn.writefile({ "original" }, "CMakeLists.txt")
+            end
+            vim.fn.writefile({ "source" }, "main.c")
+          end
+          choose(wanted, vim.fn.index(items, wanted) + 1)
+          if not project then
+            vim.schedule(function()
+              done = true
+            end)
+          end
+        end
+        require("cmake-tools.quickstart").quick_start({})
+        assert.is_true(vim.wait(2000, function()
+          return done
+        end))
+        assert.same({ "source" }, vim.fn.readfile("main.c"))
+        if switch then
+          assert.same({ "original" }, vim.fn.readfile("CMakeLists.txt"))
+        end
+        assert.equals(0, vim.fn.filereadable(dir .. "/CMakeLists.txt"))
+      end
+    )
+  end
+
   it("generates a C project from interactive choices", function()
     require("cmake-tools").setup({ cmake_regenerate_on_save = false })
     vim.ui.input = function(_, choose)

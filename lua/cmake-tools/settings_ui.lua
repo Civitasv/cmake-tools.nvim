@@ -144,9 +144,13 @@ function M.settings(context, api)
     local content = "local vars = " .. vim.inspect(api.get_base_vars())
     content = content .. "\nreturn " .. vim.inspect(config.base_settings)
 
+    local snapshot = context:snapshot(true)
     window.set_content(content)
     window.title = "CMake-Tools base settings"
     window.on_save = function(str)
+      if not context:is_current(snapshot) then
+        return
+      end
       local ok, val = convert_to_table(str)
       if ok then
         config.base_settings = val
@@ -154,6 +158,9 @@ function M.settings(context, api)
     end
 
     window.on_exit = function(str)
+      if not context:is_current(snapshot) then
+        return
+      end
       local ok, val = convert_to_table(str)
       if ok then
         config.base_settings = val
@@ -206,10 +213,14 @@ function M.target_settings(context, api, opt)
     local content = "local vars = " .. vim.inspect(target_vars)
     content = content .. "\nreturn " .. vim.inspect(config.target_settings[target])
 
+    local snapshot = context:snapshot(true)
     window.set_content(content)
     window.title = "CMake-Tools settings for " .. target
     window.on_exit = nil
     window.on_save = function(str)
+      if not context:is_current(snapshot) then
+        return
+      end
       local ok, val = convert_to_table(str)
       if ok then
         config.target_settings[target] = val

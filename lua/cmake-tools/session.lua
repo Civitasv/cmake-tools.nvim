@@ -146,7 +146,16 @@ local function validate(data)
       result[key] = data[key]
     end
   end
-  if type(data.build_target) == "string" or type(data.build_target) == "table" then
+  if type(data.build_target) == "string" then
+    result.build_target = { data.build_target }
+  elseif
+    type(data.build_target) == "table"
+    and vim.islist(data.build_target)
+    and #data.build_target > 0
+    and vim.tbl_isempty(vim.tbl_filter(function(name)
+      return type(name) ~= "string"
+    end, data.build_target))
+  then
     result.build_target = data.build_target
   end
   for _, key in ipairs({ "variant", "target_settings" }) do

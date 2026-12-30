@@ -153,6 +153,7 @@ const_mt.__index = const_mt
 ---@param values? Const user configuration overrides
 function const_mt.setup(values)
   local merged = vim.tbl_deep_extend("force", vim.deepcopy(defaults), values or {})
+  const.cmake_kits_path = nil
   for k, v in pairs(merged) do
     const[k] = v
   end
