@@ -1,4 +1,4 @@
-local Path = require("plenary.path")
+local Path = require("cmake-tools.fs_path")
 local osys = require("cmake-tools.osys")
 local utils = require("cmake-tools.utils")
 
@@ -32,7 +32,7 @@ local function expandMacro(self, str)
   if self.generator then
     str = str:gsub("${generator}", self.generator)
   end
-  str = str:gsub("${hostSystemName}", osys.iswin32 and "Windows" or vim.loop.os_uname().sysname)
+  str = str:gsub("${hostSystemName}", osys.iswin32 and "Windows" or vim.uv.os_uname().sysname)
   str = str:gsub("${fileDir}", source_path.filename)
   str = str:gsub("${dollar}", "$")
   str = str:gsub("${pathListSep}", "/")
@@ -53,10 +53,57 @@ local function resolveCacheVariables(self)
   end
 end
 
+-- Translate only the shared subset. In Vim's normal magic mode =, @,
+-- &, %, braces and hyphens are literals. CMake does not use Vim escapes.
+---@param expression string
+---@param value string
+---@return boolean?
+local function matches(expression, value)
+  local pattern = { [[\m\C]] }
+  local i = 1
+  while i <= #expression do
+    local c = expression:sub(i, i)
+    if c == "[" then
+      local last = expression:find("]", i + 1, true)
+      if not last then
+        return nil
+      end
+      local class = expression:sub(i, last)
+      if
+        class:find("\\", 1, true)
+        or class:find("[", 2, true)
+        or class == "[]"
+        or class == "[^]"
+      then
+        return nil
+      end
+      c = class
+      i = last
+    elseif c == "\\" then
+      i = i + 1
+      if i > #expression then
+        return nil
+      end
+      c = vim.fn.escape(expression:sub(i, i), [[\.^$~*[]])
+    elseif ("()+?|~"):find(c, 1, true) then
+      c = "\\" .. c
+    end
+    table.insert(pattern, c)
+    i = i + 1
+  end
+  local ok, matched = pcall(function()
+    return vim.regex(table.concat(pattern)):match_str(value) ~= nil
+  end)
+  if ok then
+    return matched
+  end
+end
+
 local function resolveConditions(self)
+  local unsupported = false
   local function evalCondition(preset)
     local function eval(cond)
-      if not type(cond) == "table" then
+      if type(cond) ~= "table" then
         error("condition field has to be a JSON object")
       end
 
@@ -97,7 +144,7 @@ local function resolveConditions(self)
       end
 
       if ctype == "const" then
-        if not type(cond.value) == "bool" then
+        if type(cond.value) ~= "boolean" then
           error("condition type 'const' requires a boolean field 'value'")
         end
         return cond.value
@@ -118,7 +165,7 @@ local function resolveConditions(self)
             return true
           end
         end
-        return true
+        return false
       elseif ctype == "allOf" then
         if not vim.isarray(cond.conditions) then
           error("conditions field must be of type array")
@@ -130,13 +177,18 @@ local function resolveConditions(self)
         end
         return true
       elseif ctype == "not" then
-        if not type(cond.condition) == "table" then
+        if type(cond.condition) ~= "table" then
           error("condition field 'condition' must be of type object")
         end
         return not eval(cond.condition)
+      elseif ctype == "matches" or ctype == "notMatches" then
+        local matched = matches(expandMacro(self, cond.regex), expandMacro(self, cond.string))
+        if matched == nil then
+          unsupported = true
+          return true
+        end
+        return (ctype == "matches") == matched
       else
-        -- matches and notMatches currently not supported due to lua's limited regex support
-        -- for now, lets just pass the check and let cmake handle the rest
         return true
       end
     end
@@ -168,7 +220,8 @@ local function resolveConditions(self)
   end
   local enabled = checkPreset(self)
 
-  self.disabled = (enabled ~= nil) and (enabled == false)
+  -- Let CMake evaluate unsupported expressions, including nested negations.
+  self.disabled = not unsupported and enabled == false
 end
 
 local function resolveEnvVars(self)
@@ -249,6 +302,7 @@ local function parseTree(self, get_preset)
       for _, parent in ipairs(current.inheritedPresets) do
         current.environment = vim.tbl_deep_extend("keep", current.environment, parent.environment)
         current.binaryDir = current.binaryDir or parent.binaryDir
+        current.generator = current.generator or parent.generator
         current.cacheVariables =
           vim.tbl_deep_extend("keep", current.cacheVariables, parent.cacheVariables)
       end
@@ -273,34 +327,40 @@ function Preset:new(cwd, obj, get_preset)
   -- We have to resolve the environment first as the condition might depend on envVars
   resolveConditions(instance)
 
+  ---@cast instance ConfigurePreset
   return instance
 end
 
 ---@return string
 function Preset:get_build_type()
-  return self.cacheVariables and self.cacheVariables.CMAKE_BUILD_TYPE or "Debug"
+  local name = self.cacheVariables and self.cacheVariables.CMAKE_BUILD_TYPE
+  return type(name) == "string" and name or "Debug"
+end
+
+---@return boolean
+function Preset:is_multi_config()
+  local generator = self.generator
+  if type(generator) ~= "string" then
+    return false
+  end
+  return generator == "Ninja Multi-Config"
+    or generator == "Xcode"
+    or generator == "Visual Studio"
+    or vim.startswith(generator, "Visual Studio ")
 end
 
 ---@return string[]|nil
 function Preset:get_build_configuration_types()
-  local generator = self.generator
-  local multi_configuration_generator = { "Visual Studio", "Xcode", "Ninja Multi-Config" }
-  local support_multi_configuration = false
-  for i, val in ipairs(multi_configuration_generator) do
-    if val == generator then
-      support_multi_configuration = true
-    end
-  end
-  if not support_multi_configuration then
+  if not self:is_multi_config() then
     return nil
   end
   if self.cacheVariables == nil then
     return nil
   end
-  if self.cacheVariables.CMAKE_CONFIGURATION_TYPES == nil then
+  local configuration_types = self.cacheVariables.CMAKE_CONFIGURATION_TYPES
+  if type(configuration_types) ~= "string" then
     return nil
   end
-  local configuration_types = self.cacheVariables.CMAKE_CONFIGURATION_TYPES
 
   return utils.split_string_by_delimiter(configuration_types, ";")
 end
