@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Pinned optional integration dependencies; only the integration job needs these.
 set -euo pipefail
 

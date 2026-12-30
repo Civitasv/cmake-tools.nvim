@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Run each suite in an isolated editor environment and preserve its exit status.
 set -euo pipefail
 if command -v timeout >/dev/null 2>&1; then
@@ -9,7 +9,7 @@ else
   echo "GNU timeout is required (install coreutils)." >&2
   exit 1
 fi
-sandbox=$(mktemp -d)
+sandbox=$(mktemp -d "${TMPDIR:-/tmp}/cmake-tools.XXXXXXXX")
 sandbox=$(cd "$sandbox" && pwd -P)
 trap 'rm -rf "$sandbox"' EXIT
 
