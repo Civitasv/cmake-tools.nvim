@@ -52,6 +52,7 @@ local const = {
         size = 10,
         encoding = "utf-8",
         auto_close_when_success = true, -- typically, you can use it with the "always" option; it will auto-close the quickfix buffer if the execution is successful.
+        efm = nil, -- optional local errorformat (string or string[]); nil uses global 'errorformat'
       },
       toggleterm = {
         direction = "float", -- 'vertical' | 'horizontal' | 'tab' | 'float'
@@ -100,6 +101,7 @@ local const = {
         size = 10,
         encoding = "utf-8",
         auto_close_when_success = true, -- typically, you can use it with the "always" option; it will auto-close the quickfix buffer if the execution is successful.
+        efm = nil, -- optional local errorformat (string or string[]); nil uses global 'errorformat'
       },
       toggleterm = {
         direction = "float", -- 'vertical' | 'horizontal' | 'tab' | 'float'

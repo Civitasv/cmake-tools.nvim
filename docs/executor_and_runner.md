@@ -64,8 +64,10 @@ does not extend to the lifetime of a Vimux shell command.
 
 ## Quickfix
 
-The default executor. It runs the command as a job and appends every line to the quickfix
-list, so build errors are navigable with `:cnext`.
+The default executor. It runs the command as a job, strips ANSI color/control escape sequences,
+and streams output into the quickfix list. When the job exits, the full output is re-parsed in
+one pass so multiline (`%E`/`%C`/`%Z`) and directory-stack (`%D`/`%X`) `errorformat` entries
+work reliably and build errors are navigable with `:cnext`.
 
 ```lua
 opts = {
@@ -74,8 +76,13 @@ opts = {
   size = 10, -- height of the quickfix window
   encoding = "utf-8", -- if it is not "utf-8", the output is converted with `vim.fn.iconv`
   auto_close_when_success = true, -- close the quickfix window when the command succeeded
+  efm = nil, -- optional local `errorformat` (string or string[]); nil falls back to global `&errorformat`
 },
 ```
+
+Set `efm` to a Vim `errorformat` string or list of pattern strings (joined with `,`) to parse
+build/run output without modifying your global `vim.opt.errorformat`. Leaving `efm = nil` uses
+Neovim's global `&errorformat`.
 
 ## Terminal
 

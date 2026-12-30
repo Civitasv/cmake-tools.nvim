@@ -84,6 +84,7 @@
 ---@field size? integer
 ---@field encoding? string
 ---@field auto_close_when_success? boolean
+---@field efm? string|string[]
 
 ---@class cmake.ToggletermOptions
 ---@field direction? "horizontal"|"vertical"|"tab"|"float"
