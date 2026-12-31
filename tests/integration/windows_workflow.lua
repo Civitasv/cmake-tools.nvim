@@ -75,4 +75,59 @@ describe("native Windows CMake workflow", function()
     await(cmake.clean)
     assert.equals(0, vim.fn.filereadable(result.data))
   end)
+
+  it("builds the synthetic all target with the default Visual Studio generator", function()
+    local old_generator = vim.env.CMAKE_GENERATOR
+    vim.env.CMAKE_GENERATOR = nil
+    local old_select = vim.ui.select
+    local ok, err = pcall(function()
+      cmake.setup({
+        cmake_use_preset = false,
+        cmake_build_directory = dir .. "/vs-build",
+        cmake_generate_options = {},
+        cmake_compile_commands_options = { action = "none" },
+        cmake_regenerate_on_save = false,
+        cmake_virtual_text_support = false,
+        cmake_executor = { name = "quickfix", opts = { show = "only_on_error" } },
+        cmake_runner = { name = "quickfix", opts = { show = "only_on_error" } },
+        cmake_notifications = { runner = { enabled = false }, executor = { enabled = false } },
+      })
+      await(function(done)
+        cmake.generate({ fargs = {} }, done)
+      end)
+      local config = cmake.get_config()
+      local generator = config:get_generator_name()
+      assert.is_truthy(
+        generator and vim.startswith(generator, "Visual Studio "),
+        "expected Visual Studio generator, got: " .. tostring(generator)
+      )
+      assert.equals("ALL_BUILD", config:default_build_target())
+
+      vim.ui.select = function(items, _, choose)
+        for index, item in ipairs(items) do
+          if item == "all" then
+            return choose(item, index)
+          end
+        end
+        error("all choice missing")
+      end
+      await(function(done)
+        cmake.select_build_target(false, done)
+      end)
+      assert.same({ "all" }, cmake.get_build_target())
+      assert.is_true(config:check_build_target():is_ok())
+      assert.is_nil(cmake.get_build_target_path())
+
+      await(function(done)
+        cmake.build({}, done)
+      end)
+      config.launch_target = "app"
+      local built = config:get_launch_target()
+      assert.is_true(built:is_ok(), built.message)
+      assert.equals(1, vim.fn.filereadable(built.data))
+    end)
+    vim.ui.select = old_select
+    vim.env.CMAKE_GENERATOR = old_generator
+    assert.is_true(ok, err)
+  end)
 end)

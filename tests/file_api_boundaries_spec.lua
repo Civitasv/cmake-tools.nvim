@@ -313,4 +313,91 @@ describe("File API boundaries", function()
     result = config:get_codemodel_targets()
     assert.equals(Types.CANNOT_FIND_CODEMODEL_FILE, result.code)
   end)
+
+  it("reads generator metadata from the latest File API index", function()
+    local FileAPI = require("cmake-tools.file_api")
+    local generators = {
+      { name = "Visual Studio 17 2022", multiConfig = true, platform = "x64" },
+      { name = "Xcode", multiConfig = true },
+      { name = "Ninja Multi-Config", multiConfig = true },
+      { name = "Ninja", multiConfig = false },
+      { name = "Unix Makefiles", multiConfig = false },
+      { name = "Green Hills MULTI", multiConfig = false },
+    }
+    for idx, expected in ipairs(generators) do
+      local stamp = string.format("2026-01-01T00-00-%02d-0000", idx)
+      reply("index-" .. stamp .. ".json", {
+        cmake = { generator = expected },
+        reply = {},
+      })
+      local actual = FileAPI.get_generator(config.reply_directory)
+      assert.is_not_nil(actual)
+      assert.equals(expected.name, actual.name)
+      assert.equals(expected.multiConfig, actual.multiConfig)
+      assert.equals(expected.platform, actual.platform)
+    end
+  end)
+
+  it("returns nil for missing or malformed generator metadata without stale fallback", function()
+    local FileAPI = require("cmake-tools.file_api")
+    assert.is_nil(FileAPI.get_generator(dir .. "/missing-reply"))
+    assert.is_nil(FileAPI.get_generator(config.reply_directory))
+
+    reply("index-2026-01-01T00-00-00-0000.json", {
+      cmake = { generator = { name = "Visual Studio 17 2022", multiConfig = true } },
+      reply = {},
+    })
+    reply("index-2026-01-01T00-00-01-0000.json", { reply = {} })
+    assert.is_nil(FileAPI.get_generator(config.reply_directory))
+
+    reply("index-2026-01-01T00-00-02-0000.json", {
+      cmake = { generator = { name = "", multiConfig = true } },
+      reply = {},
+    })
+    assert.is_nil(FileAPI.get_generator(config.reply_directory))
+
+    vim.fn.writefile(
+      { "{not valid json" },
+      config.reply_directory.filename .. "/index-2026-01-01T00-00-03-0000.json"
+    )
+    assert.is_nil(FileAPI.get_generator(config.reply_directory))
+  end)
+
+  it(
+    "resolves generator names via File API with CMakeCache fallback and maps default target",
+    function()
+      assert.is_nil(config:get_generator_name())
+      assert.equals("all", config:default_build_target())
+
+      -- CMakeCache.txt fallback handles CRLF and ignores CMAKE_GENERATOR_PLATFORM.
+      vim.fn.writefile({
+        "CMAKE_GENERATOR_PLATFORM:INTERNAL=x64\r",
+        "CMAKE_GENERATOR:INTERNAL=Visual Studio 17 2022\r",
+      }, dir .. "/CMakeCache.txt", "b")
+      assert.equals("Visual Studio 17 2022", config:get_generator_name())
+      assert.equals("ALL_BUILD", config:default_build_target())
+
+      -- File API index takes precedence over CMakeCache.txt.
+      local cases = {
+        { name = "Visual Studio", multiConfig = true, expected = "ALL_BUILD" },
+        { name = "Visual Studio 17 2022", multiConfig = true, expected = "ALL_BUILD" },
+        { name = "Xcode", multiConfig = true, expected = "ALL_BUILD" },
+        { name = "Green Hills MULTI", multiConfig = false, expected = "ALL_BUILD" },
+        { name = "Ninja", multiConfig = false, expected = "all" },
+        { name = "Ninja Multi-Config", multiConfig = true, expected = "all" },
+        { name = "Unix Makefiles", multiConfig = false, expected = "all" },
+        { name = "MinGW Makefiles", multiConfig = false, expected = "all" },
+        { name = "NMake Makefiles", multiConfig = false, expected = "all" },
+      }
+      for idx, case in ipairs(cases) do
+        local stamp = string.format("2026-01-02T00-00-%02d-0000", idx)
+        reply("index-" .. stamp .. ".json", {
+          cmake = { generator = { name = case.name, multiConfig = case.multiConfig } },
+          reply = {},
+        })
+        assert.equals(case.name, config:get_generator_name())
+        assert.equals(case.expected, config:default_build_target())
+      end
+    end
+  )
 end)

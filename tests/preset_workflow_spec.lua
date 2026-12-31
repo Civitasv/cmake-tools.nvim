@@ -593,4 +593,55 @@ describe("real preset workflow", function()
     assert.is_true(launch:is_ok(), launch.message)
     assert.is_truthy(vim.fs.normalize(launch.data):find("/Release/", 1, true))
   end)
+
+  it("overrides targeted build preset when user manually selects synthetic all", function()
+    vim.fn.writefile({
+      "cmake_minimum_required(VERSION 3.15)",
+      "project(preset_all_override_fixture LANGUAGES C)",
+      "add_executable(app main.c)",
+      'add_custom_target(flash COMMAND ${CMAKE_COMMAND} -E touch "${CMAKE_BINARY_DIR}/flashed.txt")',
+    }, dir .. "/CMakeLists.txt")
+    vim.fn.writefile({
+      vim.json.encode({
+        version = 4,
+        configurePresets = {
+          { name = "dev", generator = "Ninja", binaryDir = "${sourceDir}/out/dev" },
+        },
+        buildPresets = {
+          { name = "flash-preset", configurePreset = "dev", targets = { "flash" } },
+        },
+      }),
+    }, dir .. "/CMakePresets.json")
+
+    local choice = "flash-preset"
+    vim.ui.select = function(items, _, choose)
+      for index, item in ipairs(items) do
+        if item == choice then
+          return choose(item, index)
+        end
+      end
+      error("missing choice: " .. choice)
+    end
+
+    await_result(cmake.select_build_preset)
+    await_result(function(done)
+      cmake.generate({ fargs = {} }, done)
+    end)
+
+    choice = "all"
+    await_result(function(done)
+      cmake.select_build_target(false, done)
+    end)
+    assert.same({ "all" }, cmake.get_build_target())
+
+    await_result(function(done)
+      cmake.build({}, done)
+    end)
+    local cfg = cmake.get_config()
+    assert.same({ "all" }, cmake.get_build_target())
+    assert.is_true(cfg:check_build_target():is_ok())
+    assert.equals(0, vim.fn.filereadable(cfg:build_directory_path() .. "/flashed.txt"))
+    cfg.launch_target = "app"
+    assert.is_true(cfg:get_launch_target():is_ok())
+  end)
 end)

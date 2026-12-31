@@ -39,6 +39,11 @@
 ---@field notify? boolean
 ---@field run_command? fun(cmd:string[],on_exit:fun(res:cmake.ScanCommandResult))
 
+---@class cmake.FileApiGenerator
+---@field name string
+---@field multiConfig boolean
+---@field platform? string
+
 ---@class cmake.TargetReference
 ---@field name string
 ---@field jsonFile string
