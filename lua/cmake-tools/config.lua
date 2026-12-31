@@ -248,6 +248,52 @@ function Config:get_code_model_target_info(codemodel_target)
   return FileAPI.get_target_info(self.reply_directory, codemodel_target)
 end
 
+---@param generator_name? string
+---@return boolean
+local function uses_all_build_target(generator_name)
+  if type(generator_name) ~= "string" or generator_name == "" then
+    return false
+  end
+  return generator_name == "Visual Studio"
+    or vim.startswith(generator_name, "Visual Studio ")
+    or generator_name == "Xcode"
+    or generator_name == "Green Hills MULTI"
+end
+
+---@return string?
+function Config:get_generator_name()
+  local generator = FileAPI.get_generator(self.reply_directory)
+  if generator and generator.name ~= "" then
+    return generator.name
+  end
+  local cache_path = Path:new(self.build_directory) / "CMakeCache.txt"
+  if not cache_path:is_file() then
+    return nil
+  end
+  local ok, lines = pcall(vim.fn.readfile, cache_path.filename)
+  if not ok or type(lines) ~= "table" then
+    return nil
+  end
+  for _, line in ipairs(lines) do
+    local name = line:match("^CMAKE_GENERATOR:[^=]*=(.+)$")
+    if name then
+      name = name:gsub("\r$", "")
+      if name ~= "" then
+        return name
+      end
+    end
+  end
+  return nil
+end
+
+---@return "all"|"ALL_BUILD"
+function Config:default_build_target()
+  if uses_all_build_target(self:get_generator_name()) then
+    return "ALL_BUILD"
+  end
+  return "all"
+end
+
 ---Check if launch target is built
 ---@return cmake.Result
 function Config:check_launch_target()
@@ -333,10 +379,20 @@ function Config:check_build_target()
   end
 
   -- 2. not select build target yet
-  local target_name = type(self.build_target) == "table" and self.build_target[1]
-    or self.build_target
-  if type(target_name) ~= "string" then
+  ---@type string[]?
+  local selected_targets
+  if type(self.build_target) == "string" then
+    selected_targets = { self.build_target }
+  elseif type(self.build_target) == "table" and #self.build_target > 0 then
+    selected_targets = self.build_target
+  end
+  if not selected_targets then
     return Result:new(Types.NOT_SELECT_BUILD_TARGET, nil, "You need to select Build target first")
+  end
+  for _, name in ipairs(selected_targets) do
+    if type(name) ~= "string" then
+      return Result:new(Types.NOT_SELECT_BUILD_TARGET, nil, "You need to select Build target first")
+    end
   end
 
   local codemodel_targets = self:get_codemodel_targets()
@@ -345,22 +401,48 @@ function Config:check_build_target()
   end
   local references = codemodel_targets.data
   ---@cast references cmake.TargetReference[]
+  ---@type table<string, cmake.TargetReference>
+  local reference_by_name = {}
   for _, target in ipairs(references) do
-    if target_name == target["name"] then
-      local target_info = self:get_code_model_target_info(target)
-      if not target_info then
-        return TargetModel.invalid_reply()
-      end
-      -- local type = target_info["type"]:lower():gsub("_", " ")
-      return Result:new(Types.SUCCESS, target_info, "Success")
+    if reference_by_name[target["name"]] == nil then
+      reference_by_name[target["name"]] = target
     end
   end
 
-  return Result:new(
-    Types.NOT_A_BUILD_TARGET,
-    nil,
-    "Unable to find the following target: " .. target_name
-  )
+  ---@type cmake.Target?
+  local first_target_info
+  ---@type ("all"|"ALL_BUILD")?
+  local default_target
+  for _, target_name in ipairs(selected_targets) do
+    local reference = reference_by_name[target_name]
+    if reference then
+      local target_info = self:get_code_model_target_info(reference)
+      if not target_info then
+        return TargetModel.invalid_reply()
+      end
+      if first_target_info == nil then
+        first_target_info = target_info
+      end
+    else
+      local is_synthetic = target_name == "all"
+      if not is_synthetic and target_name == "ALL_BUILD" then
+        default_target = default_target or self:default_build_target()
+        is_synthetic = default_target == "ALL_BUILD"
+      end
+      if not is_synthetic then
+        return Result:new(
+          Types.NOT_A_BUILD_TARGET,
+          nil,
+          "Unable to find the following target: " .. target_name
+        )
+      end
+      if first_target_info == nil then
+        first_target_info = { name = target_name, type = "UTILITY" }
+      end
+    end
+  end
+
+  return Result:new(Types.SUCCESS, first_target_info, "Success")
 end
 
 ---Retrieve build target path
@@ -371,8 +453,8 @@ function Config:get_build_target()
     return check_result
   end
   local target_info = check_result.data
-  ---@cast target_info cmake.Target
-  local artifact = target_info.artifacts and target_info.artifacts[1]
+  ---@cast target_info cmake.Target?
+  local artifact = target_info and target_info.artifacts and target_info.artifacts[1]
   if not artifact then
     return Result:new(Types.NOT_A_BUILD_TARGET, nil, "Target has no artifact")
   end

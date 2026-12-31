@@ -403,6 +403,52 @@ local function add_build_options(args, defaults, extra)
   end
 end
 
+---@param config Config
+---@param targets string|string[]|nil
+---@param preserve_override boolean
+---@return string[]?
+local function resolve_build_targets(config, targets, preserve_override)
+  if targets == nil then
+    return nil
+  end
+  ---@type string[]
+  local target_list = type(targets) == "string" and { targets } or targets
+  if #target_list == 0 then
+    return nil
+  end
+  if #target_list == 1 and target_list[1] == "all" then
+    if not preserve_override then
+      return nil
+    end
+    return { config:default_build_target() }
+  end
+
+  local has_all = false
+  for _, target in ipairs(target_list) do
+    if target == "all" then
+      has_all = true
+      break
+    end
+  end
+  if not has_all then
+    return target_list
+  end
+
+  local default_target = config:default_build_target()
+  ---@type string[]
+  local resolved = {}
+  ---@type table<string, boolean>
+  local seen = {}
+  for _, target in ipairs(target_list) do
+    local name = target == "all" and default_target or target
+    if not seen[name] then
+      seen[name] = true
+      table.insert(resolved, name)
+    end
+  end
+  return resolved
+end
+
 ---@param context cmake.ProjectContext
 ---@param api cmake.Api
 ---@param current_context cmake.CurrentContext
@@ -466,6 +512,7 @@ function M.build(context, api, current_context, opt, callback)
 
   local presets_exists = config.base_settings.use_preset and Presets.exists(config.cwd)
   local use_build_preset = false
+  local preset_has_targets = false
   if presets_exists then
     local presets = Presets:parse(config.cwd)
     if not config.build_preset and #presets.buildPresets > 1 then
@@ -499,6 +546,8 @@ function M.build(context, api, current_context, opt, callback)
         config:update_build_target({ preserve_manual = true })
         config:update_build_type()
         use_build_preset = true
+        local preset_targets = build_preset:get_build_target()
+        preset_has_targets = preset_targets ~= nil and #preset_targets > 0
       end
     end
   end
@@ -528,13 +577,14 @@ function M.build(context, api, current_context, opt, callback)
     }
   end
 
-  local targets = opt.target or config.build_target
-  if type(targets) == "string" then
-    targets = { targets }
-  end
-  if targets and #targets > 0 then
+  local resolved_targets = resolve_build_targets(
+    config,
+    opt.target or config.build_target,
+    use_build_preset and preset_has_targets
+  )
+  if resolved_targets and #resolved_targets > 0 then
     table.insert(args, "--target")
-    vim.list_extend(args, targets)
+    vim.list_extend(args, resolved_targets)
   end
   if config.build_type then
     vim.list_extend(args, { "--config", config.build_type })

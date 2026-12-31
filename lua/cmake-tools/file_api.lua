@@ -86,10 +86,20 @@ local function read_reference(directory, entry)
   return read_reply((directory / filename).filename)
 end
 
-local function find_reply(directory, kind, version)
+---@param directory Path
+---@return table<string, cmake.Value>? index
+---@return boolean has_index
+local function read_latest_index(directory)
   local indexes = scan_dir(directory.filename, "^index%-.*%.json$")
-  if #indexes > 0 then
-    local index = read_reply(indexes[#indexes])
+  if #indexes == 0 then
+    return nil, false
+  end
+  return read_reply(indexes[#indexes]), true
+end
+
+local function find_reply(directory, kind, version)
+  local index, has_index = read_latest_index(directory)
+  if has_index then
     if not index or type(index.reply) ~= "table" then
       return nil
     end
@@ -197,6 +207,32 @@ function M.get_target_info(reply_directory, codemodel_target)
     end
   end
   return data
+end
+
+---@param reply_directory Path|string
+---@return cmake.FileApiGenerator?
+function M.get_generator(reply_directory)
+  local directory = Path:new(reply_directory)
+  if not directory:exists() then
+    return nil
+  end
+  local index = read_latest_index(directory)
+  if not index or type(index.cmake) ~= "table" then
+    return nil
+  end
+  local generator = index.cmake.generator
+  if type(generator) ~= "table" or type(generator.name) ~= "string" or generator.name == "" then
+    return nil
+  end
+  local platform = nil
+  if type(generator.platform) == "string" and generator.platform ~= "" then
+    platform = generator.platform
+  end
+  return {
+    name = generator.name,
+    multiConfig = generator.multiConfig == true,
+    platform = platform,
+  }
 end
 
 return M

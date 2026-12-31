@@ -216,6 +216,48 @@ describe("CMake workflow regressions", function()
     assert.is_true(config:get_launch_target_from_info(info):is_ok())
   end)
 
+  it("builds the synthetic all target cleanly on Ninja and Ninja Multi-Config", function()
+    configure()
+    vim.ui.select = function(items, _, choose)
+      for index, item in ipairs(items) do
+        if item == "all" then
+          return choose(item, index)
+        end
+      end
+      error("all choice missing")
+    end
+    successful(function(done)
+      cmake.select_build_target(false, done)
+    end)
+    local config = cmake.get_config()
+    assert.same({ "all" }, cmake.get_build_target())
+    assert.is_true(config:check_build_target():is_ok())
+    assert.is_nil(cmake.get_build_target_path())
+    successful(function(done)
+      cmake.build({}, done)
+    end)
+    local info = cmake.get_model_info()
+    assert.is_true(config:get_launch_target_from_info(info.inspect):is_ok())
+    assert.is_true(config:get_launch_target_from_info(info.other):is_ok())
+    assert.is_false(config:get_launch_target_from_info(info.broken):is_ok())
+
+    -- Ninja Multi-Config also succeeds with synthetic all and resolves default target as all.
+    vim.fn.delete(config:build_directory_path(), "rf")
+    config.base_settings.generate_options = { "-G", "Ninja Multi-Config" }
+    configure()
+    config.build_type = "Release"
+    config:set_build_target({ "all" })
+    assert.equals("Ninja Multi-Config", config:get_generator_name())
+    assert.equals("all", config:default_build_target())
+    assert.is_true(config:check_build_target():is_ok())
+    successful(function(done)
+      cmake.build({}, done)
+    end)
+    info = cmake.get_model_info()
+    assert.is_true(config:get_launch_target_from_info(info.inspect):is_ok())
+    assert.is_true(config:get_launch_target_from_info(info.other):is_ok())
+  end)
+
   it("saves target-specific settings and preserves them independently of base settings", function()
     configure()
     successful(function(done)
