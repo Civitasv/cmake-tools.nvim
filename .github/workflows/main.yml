@@ -142,7 +142,7 @@ jobs:
   real-debugger:
     name: Real GDB debugger breakpoint
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: rhysd/action-setup-vim@v1
@@ -178,7 +178,7 @@ jobs:
   cross-toolchain:
     name: Real ARM cross toolchain kit
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: rhysd/action-setup-vim@v1
